@@ -1,0 +1,43 @@
+# Python bytecode and build artifacts
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.eggs/
+pip-wheel-metadata/
+
+# Virtual environments and local package installs
+.venv/
+venv/
+env/
+__pypackages__/
+
+# Test, type-checking, and lint caches
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.pyre/
+.ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+
+# Local environment variables and Streamlit secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Claude Code user-specific project settings
+.claude/settings.local.json
+
+# Editor and operating-system files
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
