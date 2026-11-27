@@ -1,25 +1,35 @@
 [project]
 name = "interview-practice-app-claude"
 version = "0.1.0"
-description = "Add your description here"
+description = "Streamlit app for job interview preparation with LLMs and semantic similarity (OpenRouter)"
 readme = "README.md"
 authors = [
     { name = "fernando", email = "Fernando.ArevaloNavas@ruhr-uni-bochum.de" }
 ]
 requires-python = ">=3.15"
 dependencies = [
-    "dotenv>=0.9.9",
+    "fpdf2>=2.9.0",
     "matplotlib>=3.11.2",
     "pandas>=3.1.1",
     "plotly>=7.2.0",
     "pypdf>=7.2.0",
     "python-docx>=1.2.0",
+    "python-dotenv>=1.2.4",
+    "reportlab>=5.1.2",
+    "requests>=2.34.2",
     "streamlit>=1.67.0",
 ]
 
 [project.scripts]
-interview-practice-app-claude = "interview_practice_app_claude:main"
+interview-practice-app = "interview_practice_app_claude:main"
+
+[tool.uv.build-backend]
+module-name = "interview_practice_app_claude"
 
 [build-system]
 requires = ["uv_build>=0.13.3,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pyright]
+# app.py puts its own folder on sys.path, so the modules import each other by bare name.
+extraPaths = ["src/interview_practice_app_claude"]

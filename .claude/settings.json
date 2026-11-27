@@ -1,0 +1,6 @@
+{
+  "enabledPlugins": {
+    "openrouter@openrouter": true,
+    "langchain-skills@langchain-skills": true
+  }
+}
