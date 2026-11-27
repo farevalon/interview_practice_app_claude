@@ -31,7 +31,7 @@ experiments", "LLM-as-a-judge evaluation" and "LLM critique" document these resu
 them when prompts or defaults change.
 
 System prompts are the `.txt`/`.md` files in root `prompts/`. Each one appears in the Settings dropdown; the default
-is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_zero_shot.txt`). If you rename a prompt file, update that
+is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_few_shot.txt`, chosen by the LLM-as-a-judge run). If you rename a prompt file, update that
 constant too. The defensive rules are not in these files (see "Defence against misuse" below).
 
 There is no test suite and no lint config. Smoke-test headlessly with

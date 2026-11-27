@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]          # <root>/src/interview_pract
 load_dotenv(ROOT / ".env")                          # provides OPENROUTER_API_KEY (read via os.getenv)
 PROMPTS_DIR = ROOT / "prompts"
 DOCS_DIR = ROOT / "docs"                            # exported session PDFs
-DEFAULT_PROMPT_FILE = "system_prompt_zero_shot.txt"
+DEFAULT_PROMPT_FILE = "system_prompt_few_shot.txt"
 OUTPUT_LANGUAGE = "English"     # language of all assessments, summaries, roadmap and chatbot replies
 
 LLM_MODELS = ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol"]

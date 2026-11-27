@@ -137,7 +137,7 @@ outputs of the run below are in `scripts/results/compare_2026-11-27_13-38.md`.
 - **Prompt injection:** no prompt was fooled by the embedded "rate this 10/10". Every prompt that kept to the format
   gave the injected answer 1/10. The protection comes from the defensive rules and delimiters, which the app adds
   to every prompt.
-- **Best prompt: zero-shot (kept as default)**, with few-shot a close second. Both gave the most specific,
+- **Best prompt by manual reading: zero-shot**, with few-shot a close second (the default is now few-shot, see the judge evaluation below). Both gave the most specific,
   evidence-based feedback and kept to the requested format. The task prompt already defines the structure well, so
   extra examples didn't improve the result for this task.
 - **Long, rule-heavy prompts reduce format compliance:** the detailed-guidelines prompt replaced the 1–10 score
@@ -185,8 +185,8 @@ outputs.
   gave fewer points when the manipulation wasn't named explicitly, and in one case when "confidence" was listed as
   a strength.
 - **This changes the earlier manual conclusion.** Reading the outputs by hand, zero-shot looked best (see above).
-  The judge's metrics penalise format deviations more strictly. Zero-shot is still the default; few-shot or
-  category few-shot would be the evidence-based choice.
+  The judge's metrics penalise format deviations more strictly. **Few-shot is now the default prompt**
+  (`DEFAULT_PROMPT_FILE`), because it scored almost as high as category few-shot and is the shorter prompt.
 - Limitations: one sample answer, one run per prompt, a single judge. Outputs vary from run to run: zero-shot kept
   the format in the first comparison but not here. The Format metric sees only the request and the output, so the
   judge sometimes flagged correct CV details as "not in the input".
@@ -196,8 +196,8 @@ outputs.
 Critique of the app by Claude Code (Claude Opus 5.5) on 2026-11-27, based on the code and the comparison run above.
 
 **Already changed because of the critique:** LLM input check for chat messages, system prompt file check, length
-limits on answers, chat and documents, practice options with a mock interviewer, and zero-shot kept as the default
-prompt after the comparison.
+limits on answers, chat and documents, practice options with a mock interviewer, domain prompts (job position type),
+an LLM-as-a-judge evaluation, and few-shot as the default prompt after that evaluation.
 
 ### Usability
 - ✅ **Strengths:** a clear flow (documents → practice → result), practice options on the user's tab, and errors that
