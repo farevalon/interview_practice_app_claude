@@ -2,7 +2,6 @@
 import datetime
 import io
 import re
-from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -13,46 +12,31 @@ from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, S
 
 from cost_tokens import usage_rows
 from info_acquisition import DOC_FIELDS
-from llm_api import OVERALL_SECTIONS, roadmap_md
-
-
-def save_pdf(data: bytes, folder) -> "Path":
-    """Write the PDF to <folder>/interview_session_YYYY-MM-DD_HH-MM-SS.pdf (folder is created if missing)."""
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"interview_session_{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}.pdf"
-    path.write_bytes(data)
-    return path
-
-
-def _md(line: str) -> str:
-    """Escape for ReportLab and convert minimal Markdown (**bold**, `code`)."""
-    line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    line = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", line)
-    return re.sub(r"`(.+?)`", r"<font face='Courier'>\1</font>", line)
+from llm_api import OVERALL_SECTIONS, ROADMAP_LISTS
 
 
 def build_pdf(ss, questions) -> bytes:
     """ss = st.session_state, questions = [(question_id, question_text), ...]."""
     sty = getSampleStyleSheet()
-    body, small = sty["BodyText"], sty["BodyText"].clone("small", fontSize=7.5, leading=9)
+    small = sty["BodyText"].clone("small", fontSize=7.5, leading=9)
     story, R = [], ss.get("results", {})
 
-    def h(t, s="Heading2"):
-        story.append(Paragraph(_md(t), sty[s]))
+    def md(line: str) -> str:  # escape for ReportLab and convert minimal Markdown (**bold**, `code`)
+        line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return re.sub(r"`(.+?)`", r"<font face='Courier'>\1</font>", re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", line))
+
+    def h(text, style="Heading2"):
+        story.append(Paragraph(md(text), sty[style]))
 
     def p(text):
-        for raw in str(text or "").splitlines():
-            line = raw.strip()
-            if not line:
-                continue
+        for line in filter(None, map(str.strip, str(text or "").splitlines())):
             if line.startswith("#"):
-                story.append(Paragraph(_md(line.lstrip("# ")), sty["Heading4"]))
-            elif line[:2] in ("- ", "* "):
-                story.append(Paragraph("&bull; " + _md(line[2:]), body))
+                h(line.lstrip("# "), "Heading4")
             else:
-                story.append(Paragraph(_md(line), body))
+                bullet = line[:2] in ("- ", "* ")
+                story.append(Paragraph("&bull; " + md(line[2:]) if bullet else md(line), sty["BodyText"]))
 
-    def img(data, width=14 * cm):
+    def img(data, width):
         w, hgt = ImageReader(io.BytesIO(data)).getSize()
         story.append(Image(io.BytesIO(data), width=width, height=width * hgt / w))
 
@@ -69,11 +53,9 @@ def build_pdf(ss, questions) -> bytes:
     for qid, q in questions:
         h(q, "Heading3")
         p("**Answer:** " + (ss.get(f"ans_{qid}", "").strip() or "(no answer)"))
-        if R.get(f"assess_{qid}"):
-            p(R[f"assess_{qid}"]["text"])
+        p(R.get(f"assess_{qid}", {}).get("text"))
 
-    if R.get("overall"):
-        o = R["overall"]
+    if o := R.get("overall"):
         h("Overall assessment")
         h("Summary", "Heading3")
         p(o["summary"])
@@ -81,23 +63,27 @@ def build_pdf(ss, questions) -> bytes:
             h(title, "Heading3")
             p("\n".join(f"- {x}" for x in o[k]))
 
-    if R.get("competencies"):
+    if rows := R.get("competencies"):
         h("Role alignment")
         if R.get("radar_png"):
             img(R["radar_png"], 10 * cm)
         data = [[Paragraph(f"<b>{c}</b>", small) for c in ("Task", "Competency", "Score", "Level", "Evidence", "Action")]]
-        for r in R["competencies"]:
-            data.append([Paragraph(_md(str(v)), small) for v in (
-                r["Task"], f"{r['Competency']}: {r['Description']}", r["Score"], r["Evidence level"],
-                r["Supporting evidence"], r["Preparation action"])])
+        data += [[Paragraph(md(str(v)), small) for v in (
+            r["Task"], f"{r['Competency']}: {r['Description']}", r["Score"], r["Evidence level"],
+            r["Supporting evidence"], r["Preparation action"])] for r in rows]
         t = Table(data, colWidths=[1.4 * cm, 3.6 * cm, 1.2 * cm, 1.5 * cm, 4.6 * cm, 4.7 * cm], repeatRows=1)
         t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
                                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e5e7eb"))]))
         story.append(t)
 
-    if R.get("roadmap"):
+    if rm := R.get("roadmap"):
         h("Technical development roadmap")
-        p(roadmap_md(R["roadmap"]))
+        for i, s in enumerate(rm["stages"], 1):
+            p(f"**{i}. {s['stage']}** - priority {s.get('priority', '-')}"
+              + (f", {s['duration']}" if s.get("duration") else ""))
+            p("\n".join(f"- {label}: {', '.join(s[k])}" for k, label in ROADMAP_LISTS.items() if s[k]))
+        if rm.get("sequence_notes"):
+            p(f"**Learning sequence:** {rm['sequence_notes']}")
         if R.get("roadmap_img"):
             story.append(Spacer(1, 8))
             img(R["roadmap_img"], 16 * cm)
@@ -108,8 +94,7 @@ def build_pdf(ss, questions) -> bytes:
             p(f"**{m['role'].capitalize()}:** {m['content']}")
 
     h("Token usage and session cost")
-    for label, val in usage_rows():
-        p(f"**{label}:** {val}")
+    p("\n".join(f"**{label}:** {val}" for label, val in usage_rows()))
 
     story.append(PageBreak())
     h("Appendix: candidate information")
