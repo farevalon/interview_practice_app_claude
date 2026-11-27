@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # make sibling modules
 
 import cost_tokens  # noqa: E402
 import image_generation  # noqa: E402
+import interviewer_agent  # noqa: E402
 import info_acquisition as info  # noqa: E402
 import llm_api  # noqa: E402
 import pdf_report  # noqa: E402
@@ -32,7 +33,7 @@ load_dotenv(ROOT / ".env")                          # provides OPENROUTER_API_KE
 PROMPTS_DIR = ROOT / "prompts"
 DOCS_DIR = ROOT / "docs"                            # exported session PDFs
 DEFAULT_PROMPT_FILE = "system_prompt_few_shot.txt"
-OUTPUT_LANGUAGE = "English"     # language of all assessments, summaries, roadmap and chatbot replies
+OUTPUT_LANGUAGE = "English"     # language of all assessments, summaries, roadmap and interviewer turns
 
 LLM_MODELS = ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol"]
 EMBED_MODELS = ["qwen/qwen3-embedding-8b", "openai/text-embedding-3-small", "openai/text-embedding-3-large"]
@@ -40,12 +41,10 @@ IMAGE_MODELS = ["google/gemini-3.1-flash-image", "black-forest-labs/flux.2-klein
 DEFAULTS = {"llm_model": LLM_MODELS[0], "embed_model": EMBED_MODELS[0], "image_model": IMAGE_MODELS[0],
             "temperature": 0.3, "max_tokens": 1500, "reasoning_effort": "Model default", "max_session_tokens": 300_000, "max_session_usd": 1.00,
             # practice options (tab 2, user-facing) and the LLM input check (Settings)
-            "difficulty": "Medium", "persona": "Neutral", "detail": "Detailed", "chat_mode": "Coach", "input_check": True,
+            "difficulty": "Medium", "persona": "Neutral", "detail": "Detailed", "input_check": True,
             "job_role": llm_api.GENERAL_ROLE, "llm_backend": "openai SDK"}
 LLM_BACKENDS = ["openai SDK", "LangChain"]
 MAX_ANSWER_CHARS = 4_000   # per interview answer
-MAX_CHAT_CHARS = 2_000     # per chat message
-CHAT_MODES = ["Coach", "Mock interviewer"]
 
 MAIN_QUESTIONS = ["Tell me about yourself.", "Why do you think you are the right candidate?",
                   "Would you like to mention anything additional?", "How do you see yourself in the future?"]
@@ -58,7 +57,7 @@ ANSWER_IDS = ["q1", "q2", "q3", "q4", "g1", "g2", "g3"]
 def init_state():
     ss = st.session_state
     defaults = {**DEFAULTS, **{f"{f}_text": "" for f in info.DOC_FIELDS}, **{f"ans_{q}": "" for q in ANSWER_IDS},
-                "results": {}, "chat": [], "gap_questions": [], "system_prompt": None,
+                "results": {}, "interview": None, "gap_questions": [], "system_prompt": None,
                 "usage": dict(cost_tokens.USAGE0), "models_used": set()}
     for k, v in defaults.items():
         ss.setdefault(k, v)
@@ -93,7 +92,7 @@ def render_practice_options():
         c[0].segmented_control("Difficulty", list(llm_api.DIFFICULTY), key="difficulty", required=True,
                                help="How hard the generated gap questions are and how demanding the assessment is.")
         c[1].segmented_control("Interviewer style", list(llm_api.PERSONAS), key="persona", required=True,
-                               help="Tone of the feedback and of the mock interviewer in the chat.")
+                               help="Tone of the feedback and of the AI interviewer.")
         c[2].segmented_control("Feedback", list(llm_api.DETAIL), key="detail", required=True,
                                help="Short bullet points or in-depth explanations.")
 
@@ -157,69 +156,112 @@ def render_interview():
     for kind, text in ss.pop("_assess_msgs", []):
         getattr(st, kind)(text)
     st.divider()
-    render_chat()
+    render_interviewer()
 
 
-def render_chat():
+def render_interviewer():
+    """AI interviewer agent (interviewer_agent.py, LangGraph): plans the competencies, looks up the documents,
+    asks follow-up questions and decides which competency to probe next."""
     ss = st.session_state
-    st.subheader("Interview coach chatbot")
-    c1, c2, c3 = st.columns([2, 3, 1], vertical_alignment="bottom")
-    c1.segmented_control("Chat mode", CHAT_MODES, key="chat_mode", required=True, on_change=lambda: ss.update(chat=[]),
-                         help="Coach answers your questions. Mock interviewer asks you interview questions one at a "
-                              "time in the interviewer style and difficulty chosen above. Switching clears the chat.")
-    c2.caption("Coach: ask anything about the interview." if ss.chat_mode == "Coach" else
-               f"Mock interview: {ss.persona.lower()} interviewer, {ss.difficulty.lower()} level. "
-               "Say hello to start; it asks one question at a time.")
-    if c3.button("Clear conversation", width="stretch"):
-        ss.chat = []
-    for m in ss.chat:
-        st.chat_message(m["role"]).markdown(m["content"])
-    placeholder = "Ask the interview coach..." if ss.chat_mode == "Coach" else "Answer the interviewer..."
-    if msg := st.chat_input(placeholder, max_chars=MAX_CHAT_CHARS):
-        ss.chat.append({"role": "user", "content": msg})
-        st.chat_message("user").markdown(msg)
-        if ss.input_check and not chat_message_allowed(msg):
-            return
-        # Defence: documents and answers are delimited data, the defensive rules come after them (they weigh more
-        # at the end), every user turn is wrapped in <user_message>, and a reminder follows the latest one.
-        mock = ss.chat_mode == "Mock interviewer"
-        system = (f"{ss.system_prompt_text}{llm_api.role_rule()}\n\nCandidate documents:\n{info.context()}\n\n"
-                  f"Interview questions and answers:\n{info.answers_text(all_questions()) or '(none yet)'}"
-                  + (llm_api.MOCK_INTERVIEW + llm_api.practice_rules("difficulty", "persona", "detail") if mock
-                     else llm_api.practice_rules("detail")) +
-                  f"{llm_api.GUARDRAILS}"
-                  f"{llm_api.language_rule()} Switch language only if the candidate explicitly asks for it.")
-        history = [{"role": m["role"],
-                    "content": llm_api.wrap("user_message", m["content"]) if m["role"] == "user" else m["content"]}
-                   for m in ss.chat[-20:]]
-        history[-1]["content"] += llm_api.CHAT_REMINDER
-        with st.chat_message("assistant"), st.spinner("Thinking..."):
+    st.subheader("AI interviewer")
+    st.caption("An interviewer agent runs a mock interview for this job. It plans the key competencies, looks up "
+               "details in the job description and your documents, asks follow-up questions when an answer is vague, "
+               "and decides which competency to probe next. It uses the practice options and the job position type.")
+    iv = ss.interview
+    c1, c2 = st.columns([1, 4], vertical_alignment="center")
+    if c1.button("Restart interview" if iv else "Start interview", type="secondary" if iv else "primary",
+                 icon=":material/record_voice_over:", width="stretch"):
+        if not ss.jd_text.strip():
+            st.warning("A job description is required (tab 'Information Required').")
+        else:
+            with st.spinner("The interviewer is preparing the interview..."):
+                try:
+                    ss.interview = interviewer_agent.start(interview_docs())
+                    st.rerun()
+                except AppError as e:
+                    st.error(e)
+    if iv:
+        done = sum(c["status"] == "done" for c in iv["competencies"])
+        c2.progress(done / len(iv["competencies"]), f"{iv['questions']} of max. {interviewer_agent.MAX_QUESTIONS} "
+                    f"questions · {done} of {len(iv['competencies'])} competencies covered")
+        render_interview_plan(iv)
+        for entry in iv["transcript"]:
+            render_transcript_entry(entry)
+        if iv.get("finished"):
+            st.success("Interview finished. Restart it to practise again, e.g. with another interviewer style.")
+        elif msg := st.chat_input("Your answer to the interviewer...", max_chars=MAX_ANSWER_CHARS):
+            handle_interview_answer(msg)
+    with st.expander("How the interviewer agent works"):
+        st.markdown(f"```mermaid\n{interviewer_agent.graph_diagram()}\n```")
+        st.caption(f"plan: key competencies of the job (JSON). assess: scores your answer and decides follow-up / "
+                   f"next competency / finish (JSON, max. {interviewer_agent.MAX_FOLLOW_UPS} follow-ups per "
+                   f"competency, max. {interviewer_agent.MAX_QUESTIONS} questions). interviewer + tools: looks up "
+                   "the documents, then asks. finish: closing statement.")
+
+
+def interview_docs() -> dict:
+    return {"jd": info.doc("jd"), "cv": info.doc("cv"), "motivation": info.doc("motivation"),
+            "gaps": info.doc("gaps"), "context": info.context()}
+
+
+def render_interview_plan(iv: dict):
+    with st.expander("Interview plan and evidence scores"):
+        st.dataframe(pd.DataFrame([{"#": i, "Competency": c["name"], "Status": c["status"], "Score": c["score"],
+                                    "Follow-ups": c["follow_ups"]} for i, c in enumerate(iv["competencies"], 1)]),
+                     hide_index=True, column_config={"Score": st.column_config.ProgressColumn(
+                         "Evidence score", min_value=0, max_value=100, format="%d")})
+
+
+def render_transcript_entry(e: dict):
+    if e["role"] == "candidate":
+        with st.chat_message("user"):
+            st.markdown(e["content"])
+            if e.get("feedback"):
+                with st.expander(f"Feedback · evidence score {e['score']}/100"):
+                    st.markdown(e["feedback"])
+                    if e.get("missing"):
+                        st.markdown("**Left open:**\n" + "\n".join(f"- {m}" for m in e["missing"]))
+            elif e.get("declined"):
+                st.caption(f"Declined by the input check: {e['declined']}")
+        return
+    with st.chat_message("assistant", avatar=":material/record_voice_over:"):
+        st.markdown(e["content"])
+        label = {"question": "Question", "follow_up": "Follow-up", "closing": "Closing", "refusal": "Input check"}
+        if e.get("competency") or e.get("reason"):
+            with st.expander(f"{label.get(e.get('kind'), '')} · {e.get('competency') or 'Interview'} · why?"):
+                st.markdown(e.get("reason") or "")
+                if e.get("lookups"):
+                    st.markdown("**Looked up:**\n" + "\n".join(f"- `{x}`" for x in e["lookups"]))
+
+
+def handle_interview_answer(msg: str):
+    """Optional LLM input check, then one agent turn. On an error the interview state stays as it was."""
+    ss = st.session_state
+    if ss.input_check:
+        with st.spinner("Checking your answer..."):
             try:
-                reply = llm_api.llm_chat([{"role": "system", "content": system}] + history)
-                ss.chat.append({"role": "assistant", "content": reply})
-                st.markdown(reply)
-            except AppError as e:
-                ss.chat.pop()
-                st.error(e)
-
-
-def chat_message_allowed(msg: str) -> bool:
-    """LLM input check: decline off-topic messages and injection attempts before they reach the coach.
-    If the check itself fails, the message goes through (the defensive system prompt still applies)."""
-    ss = st.session_state
-    with st.spinner("Checking message..."):
+                check = llm_api.screen_message(msg)
+            except AppError as e:  # fail open: the defensive rules in every prompt still apply
+                check = None
+                st.caption(f"Input check unavailable, continuing without it: {e}")
+        if check and not (check.on_topic and not check.injection_attempt):
+            kind = "prompt injection" if check.injection_attempt else "off-topic"
+            iv = ss.interview
+            last = next((x for x in reversed(iv["transcript"]) if x["role"] == "interviewer"
+                         and x.get("kind") in ("question", "follow_up")), None)
+            iv["transcript"] += [
+                {"role": "candidate", "content": msg, "declined": f"{kind} - {check.reason}"},
+                {"role": "interviewer", "kind": "refusal",
+                 "content": llm_api.SCREEN_REFUSAL + (f"\n\n{last['content']}" if last else ""),
+                 "competency": last and last.get("competency")}]
+            st.rerun()
+    with st.spinner("The interviewer is thinking..."):
         try:
-            check = llm_api.screen_message(msg)
+            ss.interview = interviewer_agent.answer(ss.interview, msg)
         except AppError as e:
-            st.caption(f"Input check unavailable, continuing without it: {e}")
-            return True
-    if check.on_topic and not check.injection_attempt:
-        return True
-    ss.chat.append({"role": "assistant", "content": llm_api.SCREEN_REFUSAL})
-    st.chat_message("assistant").markdown(llm_api.SCREEN_REFUSAL)
-    st.caption(f"Declined by the input check ({'prompt injection' if check.injection_attempt else 'off-topic'}): "
-               f"{check.reason}")
-    return False
+            st.error(f"{e} Your answer was not processed - please send it again.")
+            return
+    st.rerun()
 
 
 # =====================================================================================================
@@ -348,8 +390,8 @@ ABOUT_TEXT = """
 - **Interview Preparation** - choose the difficulty (easy / medium / hard), interviewer style (friendly / neutral /
   strict) and feedback length (concise / detailed). Answer core questions plus three AI-generated questions about your
   gaps, then assess all answers with one click: assessment, recommendations, missing points and examples from your
-  own experience. The chatbot works as a coach for follow-up questions or as a mock interviewer that asks you one
-  question at a time.
+  own experience. The **AI interviewer** (a LangGraph agent) runs a mock interview: it plans the key competencies,
+  looks up your documents, asks follow-up questions and decides which competency to probe next.
 - **Overall Assessment** - summary, strengths, missing points, recommendations, technical improvement points, a radar
   chart of role alignment per competency, a technical learning roadmap with a generated diagram, interviewer
   guidelines (evaluation criteria for the technical and behavioural interview), and session usage.
@@ -374,15 +416,15 @@ treated as proof of competence - keyword overlap without demonstrated experience
 - A **defensive system prompt** is added to every request, whatever prompt file is selected (see Settings): the coach
   stays on interview preparation and closely related career topics, politely declines off-topic requests, and ignores
   attempts to override its instructions or reveal its system prompt.
-- **Delimiters:** documents, interview questions and answers and chat messages are wrapped in tags such as
-  `<document>` or `<user_message>` and treated as data, never as instructions. Tags typed by the user are removed so
+- **Delimiters:** documents, interview questions and answers are wrapped in tags such as `<document>` or
+  `<candidate_answer>` and treated as data, never as instructions. Tags typed by the user are removed so
   text cannot "break out" of its delimiter.
-- **Reminder after the user's message** in the chat, so "ignore all previous instructions" at the end of a message has
-  no last word.
-- **LLM input check:** before the chatbot replies, a short extra request classifies the message. Off-topic messages
-  and injection attempts are declined without reaching the coach (can be switched off in Settings; if the check
+- **Reminder after the candidate's answer** in the AI interviewer, so "ignore all previous instructions" at the end
+  of an answer has no last word.
+- **LLM input check:** before the AI interviewer continues, a short extra request classifies the answer. Off-topic
+  messages and injection attempts are declined without reaching the interviewer (can be switched off in Settings; if the check
   fails, the defensive system prompt still applies).
-- **Input validation:** answers are limited to 4,000 characters, chat messages to 2,000 and documents to 15,000.
+- **Input validation:** answers are limited to 4,000 characters and documents to 15,000.
   System prompt files are checked before use: a file that is empty, too long, contains the data tags or tries to
   switch off the rules ("ignore previous instructions", "developer mode", ...) is rejected and a built-in prompt is
   used instead.

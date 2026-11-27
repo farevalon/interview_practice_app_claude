@@ -108,26 +108,42 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   LLM scores the evidence 0–100 (Strong ≥ 70, Partial 35–69, Missing < 35). The LLM score is the alignment score;
   similarity is only a retrieval hint shown for transparency. If embeddings fail, scoring continues with the LLM only.
 - **Defence against misuse and prompt injection:** every system message must include `llm_api.GUARDRAILS`.
-  `ask()` adds it after the selected prompt file, and the chatbot adds it after the documents. Never rely on the
+  `ask()` adds it after the selected prompt file, and the interviewer agent adds it after `INTERVIEWER_RULES`. Never rely on the
   files in `prompts/` for this. All user or document text must reach the LLM through `llm_api.wrap(tag, text)`, which
   wraps it in `<document>`, `<interview_question>`, `<candidate_answer>` or `<user_message>` and removes those tags
   from the text itself. When you add a new tag, list it in `DATA_TAGS` and in rule 4 of `GUARDRAILS`. Chat user turns
-  are wrapped only in the request; `ss.chat` keeps the raw text, and the latest turn gets `CHAT_REMINDER` appended.
+  are stored raw in the interview transcript and wrapped only in the request; the assess step appends
+  `ANSWER_REMINDER` after the newest answer. Search-tool results are wrapped in `<document>` as well.
   Further layers:
   - `validate_system_prompt()`, called in `resolve_system_prompt()`, rejects prompt files that are empty, longer
     than 20k characters, contain data tags or match `OVERRIDE_PATTERN`. A rejected file falls back to
     `DEFAULT_SYSTEM` and Settings shows a warning. Keep new prompt files free of such phrases.
   - The LLM input check `screen_message()` (`schemas.InputCheck`, toggle `input_check`, on by default) classifies
-    each chat message first. A flagged message gets `SCREEN_REFUSAL`; if the check itself fails, the message
+    each answer to the AI interviewer first. A flagged message gets `SCREEN_REFUSAL`; if the check itself fails, the message
     goes through.
-  - Length limits: `MAX_ANSWER_CHARS`, `MAX_CHAT_CHARS` (`app.py`), `MAX_DOC_CHARS` (`info_acquisition.py`).
+  - Length limits: `MAX_ANSWER_CHARS` (`app.py`, answers and interviewer input), `MAX_DOC_CHARS` (`info_acquisition.py`).
 - **Job position type** (tab 1, key `job_role`): `JOB_ROLES` in `llm_api.py` holds the domain focus per role.
-  `role_rule()` adds it to every system message, in `ask()` and in the chatbot. Changing it also triggers a new
+  `role_rule()` adds it to every system message, in `ask()` and in the interviewer agent. Changing it also triggers a new
   answer assessment.
 - **Practice options** (tab 2, user-facing): `difficulty`, `persona` and `detail` map to the `DIFFICULTY`,
   `PERSONAS` and `DETAIL` texts in `llm_api.py`. `practice_rules(...)` turns them into prompt text for the gap
-  questions, `ASSESS_TASK` (`{style}`) and the chatbot. In "Mock interviewer" chat mode the system message adds `MOCK_INTERVIEW`. `GUARDRAILS` rule 1 allows
-  that interviewer role only when the system message switches it on.
+  questions, `ASSESS_TASK` (`{style}`) and the interviewer agent. `GUARDRAILS` rule 1 allows the interviewer role only
+  when the system message switches it on (`INTERVIEWER_RULES`).
+- **AI interviewer** (`interviewer_agent.py`, LangGraph; replaces the former chatbot on tab 2). Each turn runs the
+  compiled graph once:
+  - `plan`: `extract_competencies`.
+  - `assess`: `ask_json(..., schemas.InterviewTurn)`. It scores the answer and picks follow_up, next_competency or
+    finish. `MAX_QUESTIONS` and `MAX_FOLLOW_UPS` are enforced in code, and the agent finishes only when no
+    competency is left.
+  - `interviewer` ⇄ `tools` (`ToolNode`): two free keyword-search tools over the documents, at most
+    `MAX_TOOL_ROUNDS` look-ups before it has to ask.
+  - `finish`: closing statement.
+
+  The state is plain data in `ss.interview`. There is no checkpointer: `messages` (the tool loop) starts empty every
+  turn, and `answer()` returns a new state, so a failed turn keeps the old one. The tool-calling request is
+  `llm_api.llm_with_tools()`, which always goes through LangChain (`bind_tools`) and shares the cost guard and usage
+  recording via `_request_params()`. The nodes call `st.session_state` through `llm_api`; LangGraph runs them in the
+  script thread, so this works.
 - All results live in `st.session_state.results`. A failed step shows an error and keeps earlier results.
 
 ### Streamlit conventions

@@ -69,7 +69,7 @@ def render_info_tab():
     with st.container(border=True):
         st.selectbox("Job position type", list(llm_api.JOB_ROLES), key="job_role",
                      help="Adds domain focus (typical competencies, what strong evidence looks like) to all questions, "
-                          "assessments and the chatbot. The job description always takes precedence.")
+                          "assessments and the AI interviewer. The job description always takes precedence.")
     for f, label in DOC_FIELDS.items():
         with st.container(border=True):
             st.markdown(f"**{label}**")

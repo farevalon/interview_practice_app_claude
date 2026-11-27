@@ -300,6 +300,47 @@ class InterviewerGuidelines(StrictModel):
     )
 
 
+class InterviewTurn(StrictModel):
+    """The interviewer agent's assessment of the last answer and its decision what to ask next."""
+
+    score: Annotated[int, BeforeValidator(clamp_0_100)] = Field(
+        description="Evidence for the current competency shown so far, 0-100: strong 70-100, partial 35-69, "
+                    "missing 0-34. Judge only what the candidate actually said",
+    )
+
+    feedback: str = Field(
+        description="Short feedback on the last answer for the candidate, in the interviewer style and feedback "
+                    "length of the practice options",
+    )
+
+    missing: TextList = Field(
+        description="0-3 specific points the answer left open (missing details, evidence, numbers, trade-offs)",
+    )
+
+    next_action: Literal[
+        "follow_up",
+        "next_competency",
+        "finish",
+    ] = Field(
+        description="follow_up: probe the same competency deeper because the answer was vague, incomplete or raised "
+                    "a point worth exploring; next_competency: the competency is sufficiently covered; finish: all "
+                    "important competencies are covered",
+    )
+
+    next_competency: int = Field(
+        description="For next_competency: number of the competency to probe next (from the list, not yet covered, "
+                    "most important or weakest evidence first); otherwise the number of the current competency",
+    )
+
+    focus: str = Field(
+        description="What exactly the next question should probe, one sentence",
+    )
+
+    reason: str = Field(
+        description="Why this is the best next step, one sentence (shown to the candidate for transparency)",
+    )
+
+
 class InputCheck(StrictModel):
 
     on_topic: bool = Field(

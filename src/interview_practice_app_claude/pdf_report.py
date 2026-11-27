@@ -100,10 +100,16 @@ def build_pdf(ss, questions) -> bytes:
                   f"- Sample question: {c['sample_question']}")
         p(f"**Scoring scale:** {g['scoring_scale']}")
 
-    if ss.get("chat"):
-        h("Chatbot conversation")
-        for m in ss["chat"]:
-            p(f"**{m['role'].capitalize()}:** {m['content']}")
+    if iv := ss.get("interview"):
+        h("AI interviewer")
+        p("\n".join(f"- {c['name']}: {'not asked' if c['score'] is None else str(c['score']) + '/100'} ({c['status']})"
+                    for c in iv["competencies"]))
+        for e in iv["transcript"]:
+            who = "Candidate" if e["role"] == "candidate" else "Interviewer"
+            tag = f" ({e['kind'].replace('_', '-')}, {e['competency']})" if e.get("competency") else ""
+            p(f"**{who}{tag}:** {e['content']}")
+            if e.get("feedback"):
+                p(f"Feedback (evidence score {e['score']}/100): {e['feedback']}")
 
     h("Token usage and session cost")
     p("\n".join(f"**{label}:** {val}" for label, val in usage_rows()))
