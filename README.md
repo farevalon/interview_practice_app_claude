@@ -79,7 +79,9 @@ Choose models in **Settings**. They are sent to OpenRouter by ID:
   structured outputs and the interviewer agent need. A live check confirmed the gap questions, the interview plan,
   the tool look-ups and the follow-up decisions. It goes beyond the Sprint 1 allow-list (optional task: open-source
   LLMs). The embedding default `qwen/qwen3-embedding-8b` is open-weight too. `qwen/qwen3.5-flash-02-23` was tested
-  as well, but OpenRouter refuses it when the account's data policy excludes its provider.
+  as well, but OpenRouter refuses it when the account's data policy excludes its provider. DeepSeek first scored
+  interviewer answers on a 1-10 scale, so the `InterviewTurn` field descriptions now state the 0-100 scale and a
+  one-sentence reason explicitly.
 - **Embeddings:** `qwen/qwen3-embedding-8b` (default), `openai/text-embedding-3-small`, `openai/text-embedding-3-large`
 - **Image generation:** `google/gemini-3.1-flash-image` (default), `black-forest-labs/flux.2-klein-4b`, `bytedance-seed/seedream-4.5`
 
@@ -340,8 +342,8 @@ START -+- no plan yet ---> plan ------------------------------------------+
 - **finish:** a closing statement with the strongest and weakest competency.
 
 The app shows the reason and the look-ups behind every question ("why?"), the interview plan with evidence scores,
-and the graph as a diagram. All agent calls share the defensive rules, data tags, the LLM input check, cost limits
-and usage recording with the rest of the app.
+and the graph as a Mermaid flowchart (`st.mermaid_chart`) with the decisions as edge labels. All agent calls share
+the defensive rules, data tags, the LLM input check, cost limits and usage recording with the rest of the app.
 
 The project uses Python 3.14 rather than 3.15. LangChain's dependency `langsmith` requires `zstandard`, which has no
 prebuilt wheel for Python 3.15 on Windows and fails to build there without the Microsoft C++ Build Tools. On 3.14

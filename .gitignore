@@ -37,15 +37,18 @@ htmlcov/
 
 # Editor and operating-system files
 .idea/
+.vscode/
 .DS_Store
 Thumbs.db
 desktop.ini
-
 
 # Temporary files
 *.tmp
 *.log
 tmp/
+
+# deepeval local cache (scripts/judge_prompts.py)
+.deepeval/
 
 # Exported session PDFs (contain CV / personal data)
 docs/
