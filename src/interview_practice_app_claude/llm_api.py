@@ -307,8 +307,12 @@ def reasoning_headroom() -> int:
     return REASONING_HEADROOM.get(st.session_state.get("reasoning_effort", ""), 0)
 
 
-def llm_chat(messages, max_tokens=None, temperature=None, response_format=None) -> str:
+def llm_chat(messages, max_tokens=None, temperature=None, schema: type[BaseModel] | None = None) -> str:
+    """One chat request via the backend selected in Settings (openai SDK or LangChain). Both backends get the same
+    messages and parameters and share the cost guard, retries, error messages and usage recording.
+    With a schema the model must answer with JSON in that shape (strict structured output)."""
     ss = st.session_state
+    response_format = schemas.response_format(schema) if schema else None
     model, effort, extra = ss.llm_model, ss.reasoning_effort, reasoning_headroom()
     max_tokens = int(max_tokens or ss.max_tokens) + extra
     est_in = est_tokens(" ".join(str(m["content"]) for m in messages))
@@ -340,6 +344,9 @@ def llm_chat(messages, max_tokens=None, temperature=None, response_format=None) 
     except ValidationError as e:
         raise validation_error(e, "Invalid chat request")
 
+    if ss.get("llm_backend") == "LangChain":
+        return _langchain_chat(request, schema, est_in, extra)
+
     response = send(lambda: client().chat.completions.create(**request.model_dump(exclude_none=True)))
 
     choice = (getattr(response, "choices", None) or [None])[0]
@@ -349,12 +356,28 @@ def llm_chat(messages, max_tokens=None, temperature=None, response_format=None) 
     if choice is None:
         error = (response.model_extra or {}).get("error")  # OpenRouter may report errors inside a 200 response
         raise AppError(f"Unexpected response from OpenRouter: {str(error or response)[:300]}")
+    return _checked_text(text, model, reason, extra)
+
+
+def _checked_text(text: str, model: str, reason, extra: int) -> str:
     if not text:
         hint = (" The reasoning may have used up the token budget - lower the reasoning depth or raise "
                 "'Maximum response tokens'." if extra and reason == "length" else
                 " Try increasing 'Maximum response tokens' or another model.")
         raise AppError(f"Empty response from {model} (finish_reason={reason}).{hint}")
     return text
+
+
+def _langchain_chat(request: schemas.ChatRequest, schema, est_in: int, extra: int) -> str:
+    """The same request as an LCEL chain (langchain_backend.py); imported lazily, so the SDK backend never loads it."""
+    import langchain_backend
+    client()  # raises the configuration AppError if the API key is missing
+    llm = langchain_backend.chat_model(request.model, os.getenv("OPENROUTER_API_KEY"), BASE_URL, request.max_tokens,
+                                       request.temperature, request.extra_body)
+    messages = [m.model_dump() for m in request.messages]
+    text, usage, reason = send(lambda: langchain_backend.run(llm, messages, schema))
+    record("llm", request.model, usage, est_in, est_tokens(text) if text else 0)
+    return _checked_text(text, request.model, reason, extra)
 
 
 def render_connection_test():
@@ -438,7 +461,7 @@ def ask(task: str, max_tokens=None, language=None, schema: type[BaseModel] | Non
         {"role": "system", "content": prompt.system_prompt + GUARDRAILS + rule},
         {"role": "user", "content": prompt.task + rule},
     ]
-    return llm_chat(messages, prompt.max_tokens, response_format=schema and schemas.response_format(schema))
+    return llm_chat(messages, prompt.max_tokens, schema=schema)
 
 
 def ask_json(task: str, schema: type[T], min_tokens: int = 2000, language=None) -> T:

@@ -11,7 +11,7 @@ A Streamlit app that helps jobseekers prepare for a specific job interview. It u
 | **Interview preparation** | Practice options: difficulty (easy / medium / hard), interviewer style (friendly / neutral / strict) and feedback length (concise / detailed). Four standard questions plus three generated questions about your gaps. Each answer gets an assessment, recommendations, missing information, examples from your experience and an improved sample answer. The chatbot works as a **coach** or as a **mock interviewer** that asks one question at a time; its history lasts for the session and can be cleared. |
 | **Overall assessment** | Summary, strengths, missing points, recommendations and technical points. A role alignment radar chart (Task 1…n) with a table of competencies, scores, evidence levels, evidence and preparation actions. A technical roadmap with a generated block-diagram image. **Interviewer guidelines**: evaluation criteria for the technical and behavioural interview. Token and cost overview. **PDF export** of the whole session. |
 | **About** | Purpose, target group, methodology and protection against misuse. |
-| **Settings** | Models, LLM parameters, system prompt, LLM input check, price calculator, session limits and connection test. |
+| **Settings** | Models, LLM backend (openai SDK or LangChain), LLM parameters, system prompt, LLM input check, price calculator, session limits and connection test. |
 
 ## Installation
 
@@ -290,6 +290,29 @@ generation fails, the text roadmap is still shown.
 
 OpenRouter is called with the official `openai` Python SDK pointed at OpenRouter's base URL. OpenRouter-only
 parameters (usage with cost, reasoning, provider routing) are sent in `extra_body`. `requests` is only used for the
-public model catalog (prices, supported parameters) and to download a generated image when it comes as a URL. The project uses Python 3.14 rather than 3.15. LangChain's dependency `langsmith` requires `zstandard`, which has
-no prebuilt wheel for Python 3.15 on Windows and fails to build there without the Microsoft C++ Build Tools. On 3.14
-it installs normally.
+public model catalog (prices, supported parameters) and to download a generated image when it comes as a URL.
+
+### LangChain backend
+
+In **Settings → LLM backend** you can switch every chat request to **LangChain** (`langchain_backend.py`). The app
+then sends the same messages as LCEL chains:
+
+```
+free text:  ChatPromptTemplate(system + MessagesPlaceholder) | ChatOpenAI
+JSON:       ChatPromptTemplate(system + MessagesPlaceholder) | ChatOpenAI.with_structured_output(Schema, strict=True)
+```
+
+- `ChatOpenAI` points at OpenRouter and keeps the same OpenRouter parameters (usage with cost, reasoning, provider
+  routing).
+- The chatbot history goes into the `MessagesPlaceholder`.
+- The JSON steps use the same Pydantic schemas as strict structured outputs.
+- Defensive rules, data tags, cost limits, retries, error messages and usage recording are shared with the SDK
+  backend.
+
+In an offline test both backends sent identical messages and JSON schemas and recorded the same cost. The only
+difference is that LangChain sends `max_completion_tokens` instead of `max_tokens`. Embeddings and the roadmap
+image always use the SDK.
+
+The project uses Python 3.14 rather than 3.15. LangChain's dependency `langsmith` requires `zstandard`, which has no
+prebuilt wheel for Python 3.15 on Windows and fails to build there without the Microsoft C++ Build Tools. On 3.14
+it installs normally. LangSmith tracing stays off unless you set `LANGSMITH_TRACING=true` yourself.

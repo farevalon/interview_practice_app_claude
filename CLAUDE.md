@@ -57,6 +57,17 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   OpenRouter-only parameters (`usage`, `reasoning`, `provider`) go in `extra_body`. Usage for `record()` comes from
   `response.usage.model_dump()`, which keeps OpenRouter's extra `cost` field. The module also holds system-prompt
   discovery from root `prompts/`, `ask()`/`ask_json()` and the coaching prompts.
+- `langchain_backend.py`: the second chat backend (Settings → "LLM backend", key `llm_backend`, default
+  "openai SDK"). `llm_chat()` builds the `ChatRequest`, runs the cost guard and then hands the same messages and
+  parameters to `_langchain_chat()`. That function runs `ChatPromptTemplate(system + MessagesPlaceholder) |
+  ChatOpenAI` (with `.with_structured_output(schema, method="json_schema", strict=True, include_raw=True)` for JSON)
+  inside `send()`, and records usage from `response_metadata["token_usage"]`, which keeps `cost`.
+  - Pass user text only as template **variables**, never as template text, or curly braces in documents break the
+    template.
+  - `ChatOpenAI` must keep `use_responses_api=False` (OpenRouter needs Chat Completions) and `max_retries=0`.
+  - It sends `max_completion_tokens` instead of `max_tokens`, which the allowed models accept.
+  - The module is imported lazily, so the SDK backend never loads LangChain.
+  - Embeddings and images always use the SDK.
 - `schemas.py`: Pydantic models, all based on `StrictModel` (`ConfigDict(extra="forbid")`), with a
   `Field(description=...)` on each field.
   - **Input:** `PromptConfig` (task, system prompt, language, max tokens) is validated in `ask()`. `ChatRequest`,

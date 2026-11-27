@@ -10,3 +10,5 @@ matplotlib>=3.11.2
 fpdf2>=2.9.0
 pandas>=3.1.1
 reportlab>=5.1.2
+langchain-core>=1.8.5
+langchain-openai>=1.8.5

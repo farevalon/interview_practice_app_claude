@@ -41,7 +41,8 @@ DEFAULTS = {"llm_model": LLM_MODELS[0], "embed_model": EMBED_MODELS[0], "image_m
             "temperature": 0.3, "max_tokens": 1500, "reasoning_effort": "Model default", "max_session_tokens": 300_000, "max_session_usd": 1.00,
             # practice options (tab 2, user-facing) and the LLM input check (Settings)
             "difficulty": "Medium", "persona": "Neutral", "detail": "Detailed", "chat_mode": "Coach", "input_check": True,
-            "job_role": llm_api.GENERAL_ROLE}
+            "job_role": llm_api.GENERAL_ROLE, "llm_backend": "openai SDK"}
+LLM_BACKENDS = ["openai SDK", "LangChain"]
 MAX_ANSWER_CHARS = 4_000   # per interview answer
 MAX_CHAT_CHARS = 2_000     # per chat message
 CHAT_MODES = ["Coach", "Mock interviewer"]
@@ -352,8 +353,8 @@ ABOUT_TEXT = """
 - **Overall Assessment** - summary, strengths, missing points, recommendations, technical improvement points, a radar
   chart of role alignment per competency, a technical learning roadmap with a generated diagram, interviewer
   guidelines (evaluation criteria for the technical and behavioural interview), and session usage.
-- **Settings** - models, LLM parameters including reasoning depth, system prompt (zero-shot, chain-of-thought, few-shot), price calculator,
-  session limits and connection test.
+- **Settings** - models, LLM backend (openai SDK or LangChain chains), LLM parameters including reasoning depth,
+  system prompt (zero-shot, few-shot, chain-of-thought and more), price calculator, session limits and connection test.
 - **PDF export** - the entire session can be downloaded as a PDF report from the sidebar.
 
 ### Target group
@@ -411,6 +412,10 @@ def render_settings():
     c[0].selectbox("LLM model", LLM_MODELS, key="llm_model")
     c[1].selectbox("Embedding model", EMBED_MODELS, key="embed_model")
     c[2].selectbox("Image generation model", IMAGE_MODELS, key="image_model")
+    st.segmented_control("LLM backend", LLM_BACKENDS, key="llm_backend", required=True,
+                         help="How the chat requests are sent. 'openai SDK' calls OpenRouter with the official openai "
+                              "client; 'LangChain' sends the same messages as LCEL chains (prompt template | "
+                              "ChatOpenAI, with_structured_output for JSON). Embeddings and images always use the SDK.")
     st.subheader("LLM parameters")
     c1, c2 = st.columns(2)
     c1.slider("Temperature", 0.0, 1.5, step=0.05, key="temperature")
@@ -445,7 +450,7 @@ def render_sidebar():
     st.subheader("Session")
     st.metric("Tokens used", f"{tok:,}", help=f"Limit {ss.max_session_tokens:,}")
     st.metric("Cost (USD)", f"${cost:.4f}", help=f"Limit ${ss.max_session_usd:.2f}")
-    st.caption(f"LLM: {ss.llm_model}  \nReasoning: {ss.reasoning_effort}  \n"
+    st.caption(f"LLM: {ss.llm_model} ({ss.llm_backend})  \nReasoning: {ss.reasoning_effort}  \n"
                f"Prompt: {ss.get('system_prompt') or 'default'}")
     st.divider()
     if st.button("Save session as PDF", use_container_width=True):
