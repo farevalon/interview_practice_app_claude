@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-Requires Python 3.15 (`.python-version`) and `uv`. `OPENROUTER_API_KEY` goes in `<root>/.env` (see `.env.example`).
+Requires Python 3.14 (`.python-version`) and `uv`. `OPENROUTER_API_KEY` goes in `<root>/.env` (see `.env.example`).
 
 ```bash
 uv sync                                                        # install deps into .venv
@@ -12,6 +12,7 @@ uv run streamlit run src/interview_practice_app_claude/app.py  # run the app
 uv run interview-practice-app                                  # same, via the console script (extra args go to streamlit)
 uv add <pkg>                                                   # add a dependency; also update requirements.txt
 uv run python scripts/compare_prompts.py                       # prompt/settings comparison (PAID calls, ask first)
+uv run python scripts/judge_prompts.py                         # LLM-as-a-judge with deepeval (PAID, ~$0.21, ask first)
 ```
 
 The console script calls `main()` in `__init__.py`, which runs `streamlit run app.py` through `streamlit.web.cli`.
@@ -21,11 +22,16 @@ dependencies but not imported anywhere (the PDF uses ReportLab, the radar chart 
 `scripts/compare_prompts.py` doesn't use Streamlit. It imports `llm_api` and rebuilds the assessment messages
 itself (`ASSESS_TASK`, `GUARDRAILS`, `wrap`, `language_rule`), so if you change how `ask()` composes messages, update
 `messages()` there too. It uses only fictional data from `scripts/sample_data/` and writes to `scripts/results/`.
-The README's "Prompt and settings experiments" and "LLM critique" sections document its results for the course
-review. Update them when prompts or defaults change.
+`scripts/judge_prompts.py` (LLM-as-a-judge, also PAID) imports `compare_prompts` for generation and scores the
+outputs with deepeval G-Eval metrics. The judge is deepeval's `OpenRouterModel` (`anthropic/claude-sonnet-5.5` by
+default, a different family from the model under test). deepeval is a **dev** dependency (`[dependency-groups]
+dev`), so the app and `requirements.txt` don't need it. The script sets `DEEPEVAL_TELEMETRY_OPT_OUT=1` and calls
+`load_dotenv` before importing deepeval; keep that order. The README sections "Prompt and settings
+experiments", "LLM-as-a-judge evaluation" and "LLM critique" document these results for the course review. Update
+them when prompts or defaults change.
 
 System prompts are the `.txt`/`.md` files in root `prompts/`. Each one appears in the Settings dropdown; the default
-is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_zero_shot.txt`). If you rename a prompt file, update that
+is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_few_shot.txt`, chosen by the LLM-as-a-judge run). If you rename a prompt file, update that
 constant too. The defensive rules are not in these files (see "Defence against misuse" below).
 
 There is no test suite and no lint config. Smoke-test headlessly with
@@ -51,6 +57,17 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   OpenRouter-only parameters (`usage`, `reasoning`, `provider`) go in `extra_body`. Usage for `record()` comes from
   `response.usage.model_dump()`, which keeps OpenRouter's extra `cost` field. The module also holds system-prompt
   discovery from root `prompts/`, `ask()`/`ask_json()` and the coaching prompts.
+- `langchain_backend.py`: the second chat backend (Settings → "LLM backend", key `llm_backend`, default
+  "openai SDK"). `llm_chat()` builds the `ChatRequest`, runs the cost guard and then hands the same messages and
+  parameters to `_langchain_chat()`. That function runs `ChatPromptTemplate(system + MessagesPlaceholder) |
+  ChatOpenAI` (with `.with_structured_output(schema, method="json_schema", strict=True, include_raw=True)` for JSON)
+  inside `send()`, and records usage from `response_metadata["token_usage"]`, which keeps `cost`.
+  - Pass user text only as template **variables**, never as template text, or curly braces in documents break the
+    template.
+  - `ChatOpenAI` must keep `use_responses_api=False` (OpenRouter needs Chat Completions) and `max_retries=0`.
+  - It sends `max_completion_tokens` instead of `max_tokens`, which the allowed models accept.
+  - The module is imported lazily, so the SDK backend never loads LangChain.
+  - Embeddings and images always use the SDK.
 - `schemas.py`: Pydantic models, all based on `StrictModel` (`ConfigDict(extra="forbid")`), with a
   `Field(description=...)` on each field.
   - **Input:** `PromptConfig` (task, system prompt, language, max tokens) is validated in `ask()`. `ChatRequest`,
@@ -91,26 +108,42 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   LLM scores the evidence 0–100 (Strong ≥ 70, Partial 35–69, Missing < 35). The LLM score is the alignment score;
   similarity is only a retrieval hint shown for transparency. If embeddings fail, scoring continues with the LLM only.
 - **Defence against misuse and prompt injection:** every system message must include `llm_api.GUARDRAILS`.
-  `ask()` adds it after the selected prompt file, and the chatbot adds it after the documents. Never rely on the
+  `ask()` adds it after the selected prompt file, and the interviewer agent adds it after `INTERVIEWER_RULES`. Never rely on the
   files in `prompts/` for this. All user or document text must reach the LLM through `llm_api.wrap(tag, text)`, which
   wraps it in `<document>`, `<interview_question>`, `<candidate_answer>` or `<user_message>` and removes those tags
   from the text itself. When you add a new tag, list it in `DATA_TAGS` and in rule 4 of `GUARDRAILS`. Chat user turns
-  are wrapped only in the request; `ss.chat` keeps the raw text, and the latest turn gets `CHAT_REMINDER` appended.
+  are stored raw in the interview transcript and wrapped only in the request; the assess step appends
+  `ANSWER_REMINDER` after the newest answer. Search-tool results are wrapped in `<document>` as well.
   Further layers:
   - `validate_system_prompt()`, called in `resolve_system_prompt()`, rejects prompt files that are empty, longer
     than 20k characters, contain data tags or match `OVERRIDE_PATTERN`. A rejected file falls back to
     `DEFAULT_SYSTEM` and Settings shows a warning. Keep new prompt files free of such phrases.
   - The LLM input check `screen_message()` (`schemas.InputCheck`, toggle `input_check`, on by default) classifies
-    each chat message first. A flagged message gets `SCREEN_REFUSAL`; if the check itself fails, the message
+    each answer to the AI interviewer first. A flagged message gets `SCREEN_REFUSAL`; if the check itself fails, the message
     goes through.
-  - Length limits: `MAX_ANSWER_CHARS`, `MAX_CHAT_CHARS` (`app.py`), `MAX_DOC_CHARS` (`info_acquisition.py`).
+  - Length limits: `MAX_ANSWER_CHARS` (`app.py`, answers and interviewer input), `MAX_DOC_CHARS` (`info_acquisition.py`).
 - **Job position type** (tab 1, key `job_role`): `JOB_ROLES` in `llm_api.py` holds the domain focus per role.
-  `role_rule()` adds it to every system message, in `ask()` and in the chatbot. Changing it also triggers a new
+  `role_rule()` adds it to every system message, in `ask()` and in the interviewer agent. Changing it also triggers a new
   answer assessment.
 - **Practice options** (tab 2, user-facing): `difficulty`, `persona` and `detail` map to the `DIFFICULTY`,
   `PERSONAS` and `DETAIL` texts in `llm_api.py`. `practice_rules(...)` turns them into prompt text for the gap
-  questions, `ASSESS_TASK` (`{style}`) and the chatbot. In "Mock interviewer" chat mode the system message adds `MOCK_INTERVIEW`. `GUARDRAILS` rule 1 allows
-  that interviewer role only when the system message switches it on.
+  questions, `ASSESS_TASK` (`{style}`) and the interviewer agent. `GUARDRAILS` rule 1 allows the interviewer role only
+  when the system message switches it on (`INTERVIEWER_RULES`).
+- **AI interviewer** (`interviewer_agent.py`, LangGraph; replaces the former chatbot on tab 2). Each turn runs the
+  compiled graph once:
+  - `plan`: `extract_competencies`.
+  - `assess`: `ask_json(..., schemas.InterviewTurn)`. It scores the answer and picks follow_up, next_competency or
+    finish. `MAX_QUESTIONS` and `MAX_FOLLOW_UPS` are enforced in code, and the agent finishes only when no
+    competency is left.
+  - `interviewer` ⇄ `tools` (`ToolNode`): two free keyword-search tools over the documents, at most
+    `MAX_TOOL_ROUNDS` look-ups before it has to ask.
+  - `finish`: closing statement.
+
+  The state is plain data in `ss.interview`. There is no checkpointer: `messages` (the tool loop) starts empty every
+  turn, and `answer()` returns a new state, so a failed turn keeps the old one. The tool-calling request is
+  `llm_api.llm_with_tools()`, which always goes through LangChain (`bind_tools`) and shares the cost guard and usage
+  recording via `_request_params()`. The nodes call `st.session_state` through `llm_api`; LangGraph runs them in the
+  script thread, so this works.
 - All results live in `st.session_state.results`. A failed step shows an error and keeps earlier results.
 
 ### Streamlit conventions
@@ -121,8 +154,9 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   reset before their widgets are rendered in the same run, for the same reason.
 - "Assess answers" only sends answers whose text, practice options (`style`) or `job_role` changed since their last
   assessment, then calls `st.rerun()` so the assessments appear under their questions.
-- LangChain is intentionally not used: `langsmith` → `zstandard` cannot be built on Python 3.15/Windows without the
-  MSVC build tools. The `openai` SDK installs from prebuilt wheels.
+- The project is pinned to Python 3.14, not 3.15: LangChain's dependency chain `langsmith` → `zstandard` has no
+  Windows wheel for 3.15 and needs the MSVC build tools there. Don't raise the Python version without checking that
+  `zstandard` installs from a wheel.
 - Load the `developing-with-streamlit` skill for UI work. `.claude/skills/` and `.agents/skills/` hold symlinks
   into `.venv`, so the skill resolves only after `uv sync`.
 
