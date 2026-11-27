@@ -11,11 +11,18 @@ uv sync                                                        # install deps in
 uv run streamlit run src/interview_practice_app_claude/app.py  # run the app
 uv run interview-practice-app                                  # same, via the console script (extra args go to streamlit)
 uv add <pkg>                                                   # add a dependency; also update requirements.txt
+uv run python scripts/compare_prompts.py                       # prompt/settings comparison (PAID calls, ask first)
 ```
 
 The console script calls `main()` in `__init__.py`, which runs `streamlit run app.py` through `streamlit.web.cli`.
-It must not import `app.py`, because that module renders the page when imported. README.md still describes an older layout
-(`interview_practice_app_simple/`, `config.py`, `openrouter.py`, ...); the code below is the source of truth.
+It must not import `app.py`, because that module renders the page when imported. `fpdf2` and `plotly` are declared
+dependencies but not imported anywhere (the PDF uses ReportLab, the radar chart matplotlib).
+
+`scripts/compare_prompts.py` doesn't use Streamlit. It imports `llm_api` and rebuilds the assessment messages
+itself (`ASSESS_TASK`, `GUARDRAILS`, `wrap`, `language_rule`), so if you change how `ask()` composes messages, update
+`messages()` there too. It uses only fictional data from `scripts/sample_data/` and writes to `scripts/results/`.
+The README's "Prompt and settings experiments" and "LLM critique" sections document its results for the course
+review. Update them when prompts or defaults change.
 
 System prompts are the `.txt`/`.md` files in root `prompts/`. Each one appears in the Settings dropdown; the default
 is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_zero_shot.txt`). If you rename a prompt file, update that
@@ -48,7 +55,9 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   `Field(description=...)` on each field.
   - **Input:** `PromptConfig` (task, system prompt, language, max tokens) is validated in `ask()`. `ChatRequest`,
     `EmbeddingRequest` and `ImageRequest` are built before each call and sent with `**request.model_dump()`.
-  - **Output:** `GapQuestions`, `OverallAssessment`, `Competencies`, `CompetencyScores` and `Roadmap`.
+  - **Output:** `GapQuestions`, `OverallAssessment`, `Competencies`, `CompetencyScores`, `Roadmap`,
+    `InterviewerGuidelines` and `InputCheck`. The per-answer assessment (`ASSESS_TASK`) and the completeness check
+    are still free-text Markdown.
     `ask_json(task, Schema)` sends `schemas.response_format(Schema)`, an OpenAI-style
     `{"type": "json_schema", "json_schema": {"strict": True, "schema": Schema.model_json_schema()}}`, plus
     `provider.require_parameters` so OpenRouter only routes to providers that support it. The answer is parsed with
@@ -100,8 +109,7 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   answer assessment.
 - **Practice options** (tab 2, user-facing): `difficulty`, `persona` and `detail` map to the `DIFFICULTY`,
   `PERSONAS` and `DETAIL` texts in `llm_api.py`. `practice_rules(...)` turns them into prompt text for the gap
-  questions, `ASSESS_TASK` (`{style}`) and the chatbot. An answer is assessed again if its text or its `style`
-  changed. In "Mock interviewer" chat mode the system message adds `MOCK_INTERVIEW`. `GUARDRAILS` rule 1 allows
+  questions, `ASSESS_TASK` (`{style}`) and the chatbot. In "Mock interviewer" chat mode the system message adds `MOCK_INTERVIEW`. `GUARDRAILS` rule 1 allows
   that interviewer role only when the system message switches it on.
 - All results live in `st.session_state.results`. A failed step shows an error and keeps earlier results.
 
@@ -111,8 +119,8 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
 - Document extraction and clearing write the `{field}_text` widget key **inside an `on_click` callback**
   (`_document_cb`). That is the only safe way to set a widget's value programmatically. Gap-question answers are
   reset before their widgets are rendered in the same run, for the same reason.
-- "Assess answers" only sends answers that are new or changed since their last assessment, then calls `st.rerun()`
-  so the assessments appear under their questions.
+- "Assess answers" only sends answers whose text, practice options (`style`) or `job_role` changed since their last
+  assessment, then calls `st.rerun()` so the assessments appear under their questions.
 - LangChain is intentionally not used: `langsmith` → `zstandard` cannot be built on Python 3.15/Windows without the
   MSVC build tools. The `openai` SDK installs from prebuilt wheels.
 - Load the `developing-with-streamlit` skill for UI work. `.claude/skills/` and `.agents/skills/` hold symlinks
