@@ -40,7 +40,8 @@ IMAGE_MODELS = ["google/gemini-3.1-flash-image", "black-forest-labs/flux.2-klein
 DEFAULTS = {"llm_model": LLM_MODELS[0], "embed_model": EMBED_MODELS[0], "image_model": IMAGE_MODELS[0],
             "temperature": 0.3, "max_tokens": 1500, "reasoning_effort": "Model default", "max_session_tokens": 300_000, "max_session_usd": 1.00,
             # practice options (tab 2, user-facing) and the LLM input check (Settings)
-            "difficulty": "Medium", "persona": "Neutral", "detail": "Detailed", "chat_mode": "Coach", "input_check": True}
+            "difficulty": "Medium", "persona": "Neutral", "detail": "Detailed", "chat_mode": "Coach", "input_check": True,
+            "job_role": llm_api.GENERAL_ROLE}
 MAX_ANSWER_CHARS = 4_000   # per interview answer
 MAX_CHAT_CHARS = 2_000     # per chat message
 CHAT_MODES = ["Coach", "Mock interviewer"]
@@ -120,11 +121,12 @@ def render_interview():
     st.divider()
     if st.button("Assess answers", type="primary"):
         # Only answers that are new or changed since their last assessment are sent to the LLM.
-        # Changing the practice options also counts as a change, so the feedback matches the selected options.
+        # Changing the practice options or the job position type also counts as a change, so the feedback matches.
         style = llm_api.practice_rules("difficulty", "persona", "detail")
         todo = [(qid, q, ss[f"ans_{qid}"].strip()) for qid, q in all_questions()]
         todo = [t for t in todo if t[2] and (ss.results.get(f"assess_{t[0]}", {}).get("a"),
-                                             ss.results.get(f"assess_{t[0]}", {}).get("style")) != (t[2], style)]
+                                             ss.results.get(f"assess_{t[0]}", {}).get("style"),
+                                             ss.results.get(f"assess_{t[0]}", {}).get("role")) != (t[2], style, ss.job_role)]
         msgs, done, ctx = [], 0, info.context()
         bar = st.progress(0.0) if todo else None
         for i, (qid, q, a) in enumerate(todo):
@@ -136,7 +138,8 @@ def render_interview():
                     answer=llm_api.wrap("candidate_answer", a),
                     style=style,
                 ))
-                ss.results[f"assess_{qid}"] = {"q": q, "a": a, "text": text, "style": style}
+                ss.results[f"assess_{qid}"] = {"q": q, "a": a, "text": text, "style": style,
+                                              "role": ss.job_role}
                 done += 1
             except AppError as e:  # keep earlier assessments, report and continue
                 msgs.append(("error", f"'{q}': {e}"))
@@ -179,7 +182,7 @@ def render_chat():
         # Defence: documents and answers are delimited data, the defensive rules come after them (they weigh more
         # at the end), every user turn is wrapped in <user_message>, and a reminder follows the latest one.
         mock = ss.chat_mode == "Mock interviewer"
-        system = (f"{ss.system_prompt_text}\n\nCandidate documents:\n{info.context()}\n\n"
+        system = (f"{ss.system_prompt_text}{llm_api.role_rule()}\n\nCandidate documents:\n{info.context()}\n\n"
                   f"Interview questions and answers:\n{info.answers_text(all_questions()) or '(none yet)'}"
                   + (llm_api.MOCK_INTERVIEW + llm_api.practice_rules("difficulty", "persona", "detail") if mock
                      else llm_api.practice_rules("detail")) +
@@ -338,8 +341,9 @@ ABOUT_TEXT = """
 (LLMs) with semantic similarity analysis of the job description, CV, motivation letter and interview answers.
 
 ### Main functionalities
-- **Information Required** - paste or upload (PDF, DOCX, TXT) the job description, CV and motivation letter, describe
-  topics where you are not an exact match, and let the AI check completeness.
+- **Information Required** - choose the job position type (e.g. Data Scientist, Head of Data and AI) for
+  domain-specific questions and feedback, paste or upload (PDF, DOCX, TXT) the job description, CV and motivation
+  letter, describe topics where you are not an exact match, and let the AI check completeness.
 - **Interview Preparation** - choose the difficulty (easy / medium / hard), interviewer style (friendly / neutral /
   strict) and feedback length (concise / detailed). Answer core questions plus three AI-generated questions about your
   gaps, then assess all answers with one click: assessment, recommendations, missing points and examples from your

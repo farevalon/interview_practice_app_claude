@@ -157,6 +157,60 @@ DETAIL = {
                "sections, keep only Score, Recommendations for improvement and Improved answer outline.",
     "Detailed": "Feedback length: detailed - in-depth explanations with concrete examples.",
 }
+# Job position type (tab 1): domain focus added to every system message, after the selected prompt file.
+GENERAL_ROLE = "General (from the job description)"
+JOB_ROLES = {
+    GENERAL_ROLE: "",
+    "Data Scientist": (
+        "Data Scientist. Focus on statistics and experimental design (hypothesis tests, A/B tests, causal "
+        "inference), machine learning (feature engineering, model selection, validation, data leakage, metrics "
+        "chosen for the business problem), Python/SQL, and communicating results to non-technical stakeholders. "
+        "Strong evidence: a model or analysis that changed a decision, with the metric and the impact. Example: "
+        "'Built a churn model (AUC 0.81) whose targeted campaign cut churn by 4%' is strong; 'used scikit-learn' "
+        "alone is weak."),
+    "Data Engineer": (
+        "Data Engineer. Focus on batch and streaming pipelines, data modelling (dimensional models, lakehouse), "
+        "orchestration (Airflow, Dagster), Spark/SQL performance, data quality and testing, cloud infrastructure and "
+        "infrastructure as code, cost and reliability. Strong evidence: pipelines in production with volumes, SLAs, "
+        "failure rates or cost savings. Example: 'Moved 25 jobs to Airflow and cut failed loads from 8 to 1 per month' "
+        "is strong; 'familiar with Spark' alone is weak."),
+    "Technical Lead ML Engineer": (
+        "Technical Lead, Machine Learning Engineering. Focus on ML system design and MLOps (training pipelines, "
+        "feature stores, model serving, monitoring, drift, CI/CD for models), architecture trade-offs (latency, "
+        "cost, scalability), code quality, and technical leadership: mentoring, code reviews, technical decisions, "
+        "and planning with product teams. Strong evidence: ML systems the candidate designed or led in production and "
+        "decisions they owned. Example: 'Led 4 engineers to move model serving to a feature store, p95 latency 300 ms "
+        "-> 80 ms' is strong; 'worked on ML projects' alone is weak."),
+    "Head of Data Science": (
+        "Head of Data Science. Focus on leading and growing a data science team (hiring, career paths, coaching), "
+        "choosing and prioritising use cases by business value, stakeholder management with executives, delivery "
+        "and the path from prototype to production, methodological quality, and budget. Technical depth is needed to "
+        "judge the team's work, not to do it hands-on. Strong evidence: team size, portfolio results and business "
+        "impact the candidate was accountable for. Example: 'Grew the team from 3 to 12 and delivered pricing models "
+        "worth EUR 2M a year' is strong."),
+    "Research Project Lead": (
+        "Research Project Lead. Focus on research questions and methodology, project planning (work packages, "
+        "milestones, risks), grant writing and funding acquisition, coordinating partners and consortia, "
+        "supervising researchers, publications and transfer of results, and reporting to funders. Strong evidence: "
+        "projects led with funding volume, partners, deliverables and publications. Example: 'Coordinated a EUR 1.5M "
+        "project with 5 partners, delivered on time with 6 publications' is strong; 'took part in research' is weak."),
+    "Head of Data and AI": (
+        "Head of Data and AI. Focus on data and AI strategy aligned with business goals, building the organisation "
+        "(data engineering, data science, ML engineering, analytics), the platform and architecture roadmap, data "
+        "governance, AI regulation and responsible AI (e.g. the EU AI Act, GDPR), budget and vendor decisions, "
+        "and executive communication. Strong evidence: strategies implemented, organisations built, and measurable "
+        "business value. Example: 'Set up a data platform and governance used by 6 business units, saving EUR 3M "
+        "a year' is strong; listing technologies is weak."),
+}
+
+
+def role_rule() -> str:
+    """Domain focus for the job position type chosen in tab 1 (empty for the general option)."""
+    text = JOB_ROLES.get(st.session_state.get("job_role"), "")
+    return (f"\n\n### Job position type\nThe candidate is preparing for a {text} Use this focus for questions, "
+            "assessments and recommendations, but the job description always takes precedence.") if text else ""
+
+
 MOCK_INTERVIEW = (
     "\n\n### Mock interview (switched on by the app)\nPlay the interviewer for this job. Ask one interview question at "
     "a time, based on the job description and the candidate's documents, then wait for the candidate's answer. After "
@@ -373,7 +427,7 @@ def ask(task: str, max_tokens=None, language=None, schema: type[BaseModel] | Non
     try:
         prompt = schemas.PromptConfig(
             task=task,
-            system_prompt=ss.system_prompt_text,
+            system_prompt=ss.system_prompt_text + role_rule(),
             language=language or ss.output_language,
             max_tokens=max_tokens or ss.max_tokens,
         )

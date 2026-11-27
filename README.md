@@ -7,7 +7,7 @@ A Streamlit app that helps jobseekers prepare for a specific job interview. It u
 
 | Tab | What it does |
 |-----|--------------|
-| **Information required** | Enter or upload (PDF, DOCX, TXT) the job description, CV and motivation letter, then edit the extracted text. Describe the topics where you are not an exact match. *Check information completeness* asks the LLM what is missing. |
+| **Information required** | Choose the **job position type** (Data Scientist, Data Engineer, Technical Lead ML Engineer, Head of Data Science, Research Project Lead, Head of Data and AI, or general); it adds domain-specific criteria and examples to every prompt. Enter or upload (PDF, DOCX, TXT) the job description, CV and motivation letter, then edit the extracted text. Describe the topics where you are not an exact match. *Check information completeness* asks the LLM what is missing. |
 | **Interview preparation** | Practice options: difficulty (easy / medium / hard), interviewer style (friendly / neutral / strict) and feedback length (concise / detailed). Four standard questions plus three generated questions about your gaps. Each answer gets an assessment, recommendations, missing information, examples from your experience and an improved sample answer. The chatbot works as a **coach** or as a **mock interviewer** that asks one question at a time; its history lasts for the session and can be cleared. |
 | **Overall assessment** | Summary, strengths, missing points, recommendations and technical points. A role alignment radar chart (Task 1…n) with a table of competencies, scores, evidence levels, evidence and preparation actions. A technical roadmap with a generated block-diagram image. **Interviewer guidelines**: evaluation criteria for the technical and behavioural interview. Token and cost overview. **PDF export** of the whole session. |
 | **About** | Purpose, target group, methodology and protection against misuse. |
@@ -170,7 +170,8 @@ prompt after the comparison.
 - ❌ **Long prompts break the format:** in the comparison, the detailed prompt used its own 1–5 scale and the mixed
   prompt once skipped the score.
 - ❌ **The answer assessment is free text,** not JSON.
-- ❌ **Small test base:** one sample answer per variant, and no domain-specific prompts yet.
+- ❌ **Small test base:** one sample answer per variant. *(Domain-specific prompts: since added as the job position
+  type in tab 1.)*
 
 ### Top fixes
 1. Add an upload limit in `.streamlit/config.toml`.

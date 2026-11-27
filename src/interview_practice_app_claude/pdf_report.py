@@ -43,7 +43,7 @@ def build_pdf(ss, questions) -> bytes:
     h("Interview Preparation Session", "Title")
     p(f"Created {datetime.datetime.now():%Y-%m-%d %H:%M} - LLM: {ss.get('llm_model')}, embeddings: "
       f"{ss.get('embed_model')}, image: {ss.get('image_model')}, reasoning: {ss.get('reasoning_effort')}, "
-      f"prompt: {ss.get('system_prompt') or 'default'}. Practice options: {ss.get('difficulty')} difficulty, "
+      f"prompt: {ss.get('system_prompt') or 'default'}. Job position type: {ss.get('job_role')}. Practice options:{ss.get('difficulty')} difficulty, "
       f"{ss.get('persona')} interviewer, {ss.get('detail')} feedback")
 
     if R.get("completeness"):

@@ -66,6 +66,10 @@ def _document_cb(field: str, clear: bool = False):
 
 def render_info_tab():
     ss = st.session_state
+    with st.container(border=True):
+        st.selectbox("Job position type", list(llm_api.JOB_ROLES), key="job_role",
+                     help="Adds domain focus (typical competencies, what strong evidence looks like) to all questions, "
+                          "assessments and the chatbot. The job description always takes precedence.")
     for f, label in DOC_FIELDS.items():
         with st.container(border=True):
             st.markdown(f"**{label}**")

@@ -95,6 +95,9 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
     each chat message first. A flagged message gets `SCREEN_REFUSAL`; if the check itself fails, the message
     goes through.
   - Length limits: `MAX_ANSWER_CHARS`, `MAX_CHAT_CHARS` (`app.py`), `MAX_DOC_CHARS` (`info_acquisition.py`).
+- **Job position type** (tab 1, key `job_role`): `JOB_ROLES` in `llm_api.py` holds the domain focus per role.
+  `role_rule()` adds it to every system message, in `ask()` and in the chatbot. Changing it also triggers a new
+  answer assessment.
 - **Practice options** (tab 2, user-facing): `difficulty`, `persona` and `detail` map to the `DIFFICULTY`,
   `PERSONAS` and `DETAIL` texts in `llm_api.py`. `practice_rules(...)` turns them into prompt text for the gap
   questions, `ASSESS_TASK` (`{style}`) and the chatbot. An answer is assessed again if its text or its `style`
