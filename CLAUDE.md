@@ -87,6 +87,19 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   wraps it in `<document>`, `<interview_question>`, `<candidate_answer>` or `<user_message>` and removes those tags
   from the text itself. When you add a new tag, list it in `DATA_TAGS` and in rule 4 of `GUARDRAILS`. Chat user turns
   are wrapped only in the request; `ss.chat` keeps the raw text, and the latest turn gets `CHAT_REMINDER` appended.
+  Further layers:
+  - `validate_system_prompt()`, called in `resolve_system_prompt()`, rejects prompt files that are empty, longer
+    than 20k characters, contain data tags or match `OVERRIDE_PATTERN`. A rejected file falls back to
+    `DEFAULT_SYSTEM` and Settings shows a warning. Keep new prompt files free of such phrases.
+  - The LLM input check `screen_message()` (`schemas.InputCheck`, toggle `input_check`, on by default) classifies
+    each chat message first. A flagged message gets `SCREEN_REFUSAL`; if the check itself fails, the message
+    goes through.
+  - Length limits: `MAX_ANSWER_CHARS`, `MAX_CHAT_CHARS` (`app.py`), `MAX_DOC_CHARS` (`info_acquisition.py`).
+- **Practice options** (tab 2, user-facing): `difficulty`, `persona` and `detail` map to the `DIFFICULTY`,
+  `PERSONAS` and `DETAIL` texts in `llm_api.py`. `practice_rules(...)` turns them into prompt text for the gap
+  questions, `ASSESS_TASK` (`{style}`) and the chatbot. An answer is assessed again if its text or its `style`
+  changed. In "Mock interviewer" chat mode the system message adds `MOCK_INTERVIEW`. `GUARDRAILS` rule 1 allows
+  that interviewer role only when the system message switches it on.
 - All results live in `st.session_state.results`. A failed step shows an error and keeps earlier results.
 
 ### Streamlit conventions
