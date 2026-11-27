@@ -103,10 +103,17 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
 
 ## Git workflow
 
-- Every commit, push and pull request made from Claude Code must credit Claude Code as an author:
-  - **Commits:** end the message with the trailer `Co-Authored-By: Claude Code <noreply@anthropic.com>`. It has to
-    be present before pushing.
+- Every commit, push and pull request made from Claude Code must credit Claude Code as author, and Claude must appear
+  in the GitHub Contributors list:
+  - **Commits with code Claude wrote:** make Claude Code the commit author, and credit the user with a trailer:
+    `git commit --author="Claude Code <noreply@anthropic.com>"`, with the message ending in
+    `Co-Authored-By: <git config user.name> <git config user.email>`. GitHub links `noreply@anthropic.com` to the
+    account `claude`, which then counts as a contributor once the commits reach `main`. Co-author trailers alone don't
+    count. The user stays the committer.
+  - **Commits of the user's own changes** (e.g. prompt files they edited): keep the user as author and end the message
+    with `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
+  - **Pushes:** check `git log --format='%an | %(trailers:key=Co-Authored-By,valueonly)'` before pushing.
   - **Pull requests:** end the description with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
-    and add a line `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
+    and a line `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
 - Work happens on feature branches; pull requests target `main`. The remote is `origin` (GitHub); use the `gh` CLI.
 - Don't commit `.env`, `.claude/settings.local.json` or `docs/` (exported PDFs with CV data); all are gitignored.
