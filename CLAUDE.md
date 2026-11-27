@@ -9,11 +9,12 @@ Requires Python 3.15 (`.python-version`) and `uv`. `OPENROUTER_API_KEY` goes in 
 ```bash
 uv sync                                                        # install deps into .venv
 uv run streamlit run src/interview_practice_app_claude/app.py  # run the app
+uv run interview-practice-app                                  # same, via the console script (extra args go to streamlit)
 uv add <pkg>                                                   # add a dependency; also update requirements.txt
 ```
 
-The `interview-practice-app` console script in `pyproject.toml` points to `interview_practice_app_claude:main`, but
-`__init__.py` is empty, so the script does not work yet. README.md still describes an older layout
+The console script calls `main()` in `__init__.py`, which runs `streamlit run app.py` through `streamlit.web.cli`.
+It must not import `app.py`, because that module renders the page when imported. README.md still describes an older layout
 (`interview_practice_app_simple/`, `config.py`, `openrouter.py`, ...); the code below is the source of truth.
 
 System prompts are the `.txt`/`.md` files in root `prompts/`. Each one appears in the Settings dropdown; the default

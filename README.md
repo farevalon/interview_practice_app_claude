@@ -39,11 +39,11 @@ in the interface or asked for. `.env` is excluded from git.
 ## Running
 
 ```bash
-uv run streamlit run src/interview_practice_app_simple/app.py
+uv run streamlit run src/interview_practice_app_claude/app.py
 # or, after uv sync:
 uv run interview-practice-app
 # or, with pip:
-streamlit run src/interview_practice_app_simple/app.py
+streamlit run src/interview_practice_app_claude/app.py
 ```
 
 ## Project structure
