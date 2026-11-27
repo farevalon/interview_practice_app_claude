@@ -35,7 +35,9 @@ DOCS_DIR = ROOT / "docs"                            # exported session PDFs
 DEFAULT_PROMPT_FILE = "system_prompt_few_shot.txt"
 OUTPUT_LANGUAGE = "English"     # language of all assessments, summaries, roadmap and interviewer turns
 
-LLM_MODELS = ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol"]
+LLM_MODELS = ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol",
+              # open-weight models (beyond the Sprint 1 allow-list); both support strict JSON schemas and tool calling
+              "qwen/qwen3.5-flash-02-23", "deepseek/deepseek-v4.1-flash"]
 EMBED_MODELS = ["qwen/qwen3-embedding-8b", "openai/text-embedding-3-small", "openai/text-embedding-3-large"]
 IMAGE_MODELS = ["google/gemini-3.1-flash-image", "black-forest-labs/flux.2-klein-4b", "bytedance-seed/seedream-4.5"]
 DEFAULTS = {"llm_model": LLM_MODELS[0], "embed_model": EMBED_MODELS[0], "image_model": IMAGE_MODELS[0],

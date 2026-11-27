@@ -74,7 +74,11 @@ requirements.txt            pip dependencies (pyproject.toml / uv.lock for uv)
 ### Models
 Choose models in **Settings**. They are sent to OpenRouter by ID:
 
-- **LLM:** `openai/gpt-6-luna` (default), `anthropic/claude-sonnet-5.5`, `openai/gpt-6.1-sol`
+- **LLM:** `openai/gpt-6-luna` (default), `anthropic/claude-sonnet-5.5`, `openai/gpt-6.1-sol`, and two
+  **open-weight models**: `qwen/qwen3.5-flash-02-23` and `deepseek/deepseek-v4.1-flash`. Both support strict JSON
+  schemas and tool calling, which the structured outputs and the interviewer agent need. They go beyond the Sprint 1
+  allow-list (optional task: open-source LLMs), and the embedding default `qwen/qwen3-embedding-8b` is open-weight
+  too.
 - **Embeddings:** `qwen/qwen3-embedding-8b` (default), `openai/text-embedding-3-small`, `openai/text-embedding-3-large`
 - **Image generation:** `google/gemini-3.1-flash-image` (default), `black-forest-labs/flux.2-klein-4b`, `bytedance-seed/seedream-4.5`
 
