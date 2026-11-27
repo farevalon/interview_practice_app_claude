@@ -194,7 +194,8 @@ def render_interviewer():
         elif msg := st.chat_input("Your answer to the interviewer...", max_chars=MAX_ANSWER_CHARS):
             handle_interview_answer(msg)
     with st.expander("How the interviewer agent works"):
-        st.markdown(f"```mermaid\n{interviewer_agent.graph_diagram()}\n```")
+        st.mermaid_chart(interviewer_agent.graph_diagram(),
+                         alt="Interviewer agent graph: plan or assess, then the interviewer with search tools, or finish")
         st.caption(f"plan: key competencies of the job (JSON). assess: scores your answer and decides follow-up / "
                    f"next competency / finish (JSON, max. {interviewer_agent.MAX_FOLLOW_UPS} follow-ups per "
                    f"competency, max. {interviewer_agent.MAX_QUESTIONS} questions). interviewer + tools: looks up "

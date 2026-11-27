@@ -257,6 +257,23 @@ def answer(state: dict, text: str) -> dict:
     return _run({**state, "transcript": transcript, "answer": text})
 
 
-def graph_diagram(docs: dict | None = None) -> str:
-    """Mermaid source of the graph (shown in the app for transparency)."""
-    return build_graph(docs or {}).get_graph().draw_mermaid()
+# Mermaid source of the graph above, with the decisions as edge labels (shown in the app with st.mermaid_chart).
+# LangGraph's own draw_mermaid() puts HTML into the labels and leaves conditional edges unlabeled, so the diagram is
+# written by hand - keep it in sync with build_graph().
+DIAGRAM = """
+flowchart TD
+    start([New turn]) -->|no plan yet| plan[plan: key competencies of the job]
+    start -->|answer given| assess[assess: score the answer, decide the next step]
+    plan --> interviewer[interviewer: LLM with search tools]
+    assess -->|follow_up| interviewer
+    assess -->|next_competency| interviewer
+    assess -->|finish| finish[finish: closing statement]
+    interviewer -->|tool call| tools[tools: search job description / candidate documents]
+    tools -->|search results| interviewer
+    interviewer -->|question asked| done([Wait for the next answer])
+    finish --> ended([Interview finished])
+"""
+
+
+def graph_diagram() -> str:
+    return DIAGRAM
