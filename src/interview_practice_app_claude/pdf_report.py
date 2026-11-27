@@ -43,7 +43,8 @@ def build_pdf(ss, questions) -> bytes:
     h("Interview Preparation Session", "Title")
     p(f"Created {datetime.datetime.now():%Y-%m-%d %H:%M} - LLM: {ss.get('llm_model')}, embeddings: "
       f"{ss.get('embed_model')}, image: {ss.get('image_model')}, reasoning: {ss.get('reasoning_effort')}, "
-      f"prompt: {ss.get('system_prompt') or 'default'}")
+      f"prompt: {ss.get('system_prompt') or 'default'}. Job position type: {ss.get('job_role')}. Practice options:{ss.get('difficulty')} difficulty, "
+      f"{ss.get('persona')} interviewer, {ss.get('detail')} feedback")
 
     if R.get("completeness"):
         h("Information completeness check")
@@ -87,6 +88,17 @@ def build_pdf(ss, questions) -> bytes:
         if R.get("roadmap_img"):
             story.append(Spacer(1, 8))
             img(R["roadmap_img"], 16 * cm)
+
+    if g := R.get("guidelines"):
+        h("Interviewer guidelines")
+        for part, title in (("technical", "Technical interview"), ("behavioural", "Behavioural interview")):
+            h(title, "Heading3")
+            for c in g[part]:
+                p(f"**{c['competency']}** - {c['what_to_look_for']}")
+                p(f"- Strong answer: {'; '.join(c['strong_answer_signals'])}\n"
+                  f"- Weak answer / red flags: {'; '.join(c['weak_answer_signals'])}\n"
+                  f"- Sample question: {c['sample_question']}")
+        p(f"**Scoring scale:** {g['scoring_scale']}")
 
     if ss.get("chat"):
         h("Chatbot conversation")

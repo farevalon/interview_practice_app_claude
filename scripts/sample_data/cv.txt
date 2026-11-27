@@ -1,0 +1,20 @@
+Alex Example - CV (fictional person, sample data)
+
+Experience
+2022 - today  Junior Data Engineer, Example Retail AG
+- Built 12 daily batch pipelines in Python and SQL that load sales and stock data into PostgreSQL and BigQuery.
+- Migrated cron jobs to Apache Airflow (25 DAGs); reduced failed nightly loads from about 8 to 1 per month.
+- Wrote data quality checks with dbt tests for the finance reporting models.
+- Containerised two internal APIs with Docker.
+
+2020 - 2022  Data Analyst, Example Consulting
+- SQL reporting and Python (pandas) analyses for logistics clients; built Tableau dashboards.
+- Automated a weekly KPI report, saving about 6 hours of manual work per week.
+
+Education
+2020  M.Sc. Business Informatics, Example University
+
+Skills
+Python, SQL, Airflow, dbt, PostgreSQL, BigQuery (GCP), Docker, Git, pandas, Tableau.
+Spark: online course and a personal project (PySpark on a 20 GB public taxi dataset).
+Languages: English (C1), German (B2).

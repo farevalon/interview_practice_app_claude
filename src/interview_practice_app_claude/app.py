@@ -38,7 +38,13 @@ LLM_MODELS = ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5", "openai/gpt-6.
 EMBED_MODELS = ["qwen/qwen3-embedding-8b", "openai/text-embedding-3-small", "openai/text-embedding-3-large"]
 IMAGE_MODELS = ["google/gemini-3.1-flash-image", "black-forest-labs/flux.2-klein-4b", "bytedance-seed/seedream-4.5"]
 DEFAULTS = {"llm_model": LLM_MODELS[0], "embed_model": EMBED_MODELS[0], "image_model": IMAGE_MODELS[0],
-            "temperature": 0.3, "max_tokens": 1500, "reasoning_effort": "Model default", "max_session_tokens": 300_000, "max_session_usd": 1.00}
+            "temperature": 0.3, "max_tokens": 1500, "reasoning_effort": "Model default", "max_session_tokens": 300_000, "max_session_usd": 1.00,
+            # practice options (tab 2, user-facing) and the LLM input check (Settings)
+            "difficulty": "Medium", "persona": "Neutral", "detail": "Detailed", "chat_mode": "Coach", "input_check": True,
+            "job_role": llm_api.GENERAL_ROLE}
+MAX_ANSWER_CHARS = 4_000   # per interview answer
+MAX_CHAT_CHARS = 2_000     # per chat message
+CHAT_MODES = ["Coach", "Mock interviewer"]
 
 MAIN_QUESTIONS = ["Tell me about yourself.", "Why do you think you are the right candidate?",
                   "Would you like to mention anything additional?", "How do you see yourself in the future?"]
@@ -71,7 +77,7 @@ def question_block(qid: str, q: str, label: str):
     ss = st.session_state
     with st.container(border=True):
         st.markdown(f"**{label}** {q}")
-        st.text_area("Your answer", key=f"ans_{qid}", height=140)
+        st.text_area("Your answer", key=f"ans_{qid}", height=140, max_chars=MAX_ANSWER_CHARS)
         if res := ss.results.get(f"assess_{qid}"):
             changed = res["a"] != ss[f"ans_{qid}"].strip()
             with st.expander("Assessment" + (" (answer changed since assessment)" if changed else ""),
@@ -79,8 +85,21 @@ def question_block(qid: str, q: str, label: str):
                 st.markdown(res["text"])
 
 
+def render_practice_options():
+    with st.container(border=True):
+        st.markdown("**Practice options**")
+        c = st.columns(3)
+        c[0].segmented_control("Difficulty", list(llm_api.DIFFICULTY), key="difficulty", required=True,
+                               help="How hard the generated gap questions are and how demanding the assessment is.")
+        c[1].segmented_control("Interviewer style", list(llm_api.PERSONAS), key="persona", required=True,
+                               help="Tone of the feedback and of the mock interviewer in the chat.")
+        c[2].segmented_control("Feedback", list(llm_api.DETAIL), key="detail", required=True,
+                               help="Short bullet points or in-depth explanations.")
+
+
 def render_interview():
     ss = st.session_state
+    render_practice_options()
     for i, q in enumerate(MAIN_QUESTIONS, 1):
         question_block(f"q{i}", q, f"{i}.")
 
@@ -102,8 +121,12 @@ def render_interview():
     st.divider()
     if st.button("Assess answers", type="primary"):
         # Only answers that are new or changed since their last assessment are sent to the LLM.
+        # Changing the practice options or the job position type also counts as a change, so the feedback matches.
+        style = llm_api.practice_rules("difficulty", "persona", "detail")
         todo = [(qid, q, ss[f"ans_{qid}"].strip()) for qid, q in all_questions()]
-        todo = [t for t in todo if t[2] and ss.results.get(f"assess_{t[0]}", {}).get("a") != t[2]]
+        todo = [t for t in todo if t[2] and (ss.results.get(f"assess_{t[0]}", {}).get("a"),
+                                             ss.results.get(f"assess_{t[0]}", {}).get("style"),
+                                             ss.results.get(f"assess_{t[0]}", {}).get("role")) != (t[2], style, ss.job_role)]
         msgs, done, ctx = [], 0, info.context()
         bar = st.progress(0.0) if todo else None
         for i, (qid, q, a) in enumerate(todo):
@@ -113,8 +136,10 @@ def render_interview():
                     ctx=ctx,
                     question=llm_api.wrap("interview_question", q),
                     answer=llm_api.wrap("candidate_answer", a),
+                    style=style,
                 ))
-                ss.results[f"assess_{qid}"] = {"q": q, "a": a, "text": text}
+                ss.results[f"assess_{qid}"] = {"q": q, "a": a, "text": text, "style": style,
+                                              "role": ss.job_role}
                 done += 1
             except AppError as e:  # keep earlier assessments, report and continue
                 msgs.append(("error", f"'{q}': {e}"))
@@ -126,7 +151,8 @@ def render_interview():
             msgs.append(("success", f"Assessed {done} of {len(todo)} new or changed answer(s)."))
         ss._assess_msgs = msgs
         st.rerun()  # show the new assessments under their questions
-    st.caption("Assesses all answered questions; only new or changed answers are sent to the LLM.")
+    st.caption("Assesses all answered questions; only answers that are new, changed or assessed with other practice "
+               "options are sent to the LLM.")
     for kind, text in ss.pop("_assess_msgs", []):
         getattr(st, kind)(text)
     st.divider()
@@ -136,19 +162,30 @@ def render_interview():
 def render_chat():
     ss = st.session_state
     st.subheader("Interview coach chatbot")
-    c1, c2 = st.columns([5, 1])
-    c1.caption("Ask anything about the interview - it knows your documents and uses the selected model and system prompt.")
-    if c2.button("Clear conversation", use_container_width=True):
+    c1, c2, c3 = st.columns([2, 3, 1], vertical_alignment="bottom")
+    c1.segmented_control("Chat mode", CHAT_MODES, key="chat_mode", required=True, on_change=lambda: ss.update(chat=[]),
+                         help="Coach answers your questions. Mock interviewer asks you interview questions one at a "
+                              "time in the interviewer style and difficulty chosen above. Switching clears the chat.")
+    c2.caption("Coach: ask anything about the interview." if ss.chat_mode == "Coach" else
+               f"Mock interview: {ss.persona.lower()} interviewer, {ss.difficulty.lower()} level. "
+               "Say hello to start; it asks one question at a time.")
+    if c3.button("Clear conversation", width="stretch"):
         ss.chat = []
     for m in ss.chat:
         st.chat_message(m["role"]).markdown(m["content"])
-    if msg := st.chat_input("Ask the interview coach..."):
+    placeholder = "Ask the interview coach..." if ss.chat_mode == "Coach" else "Answer the interviewer..."
+    if msg := st.chat_input(placeholder, max_chars=MAX_CHAT_CHARS):
         ss.chat.append({"role": "user", "content": msg})
         st.chat_message("user").markdown(msg)
+        if ss.input_check and not chat_message_allowed(msg):
+            return
         # Defence: documents and answers are delimited data, the defensive rules come after them (they weigh more
         # at the end), every user turn is wrapped in <user_message>, and a reminder follows the latest one.
-        system = (f"{ss.system_prompt_text}\n\nCandidate documents:\n{info.context()}\n\n"
+        mock = ss.chat_mode == "Mock interviewer"
+        system = (f"{ss.system_prompt_text}{llm_api.role_rule()}\n\nCandidate documents:\n{info.context()}\n\n"
                   f"Interview questions and answers:\n{info.answers_text(all_questions()) or '(none yet)'}"
+                  + (llm_api.MOCK_INTERVIEW + llm_api.practice_rules("difficulty", "persona", "detail") if mock
+                     else llm_api.practice_rules("detail")) +
                   f"{llm_api.GUARDRAILS}"
                   f"{llm_api.language_rule()} Switch language only if the candidate explicitly asks for it.")
         history = [{"role": m["role"],
@@ -163,6 +200,25 @@ def render_chat():
             except AppError as e:
                 ss.chat.pop()
                 st.error(e)
+
+
+def chat_message_allowed(msg: str) -> bool:
+    """LLM input check: decline off-topic messages and injection attempts before they reach the coach.
+    If the check itself fails, the message goes through (the defensive system prompt still applies)."""
+    ss = st.session_state
+    with st.spinner("Checking message..."):
+        try:
+            check = llm_api.screen_message(msg)
+        except AppError as e:
+            st.caption(f"Input check unavailable, continuing without it: {e}")
+            return True
+    if check.on_topic and not check.injection_attempt:
+        return True
+    ss.chat.append({"role": "assistant", "content": llm_api.SCREEN_REFUSAL})
+    st.chat_message("assistant").markdown(llm_api.SCREEN_REFUSAL)
+    st.caption(f"Declined by the input check ({'prompt injection' if check.injection_attempt else 'off-topic'}): "
+               f"{check.reason}")
+    return False
 
 
 # =====================================================================================================
@@ -247,7 +303,33 @@ def render_assessment():
         elif R.get("roadmap_img_error"):
             st.error("Roadmap image could not be generated - the textual roadmap above remains valid. "
                      f"{R['roadmap_img_error']}")
+    render_guidelines()
     cost_tokens.render_usage_overview()
+
+
+def render_guidelines():
+    ss, R = st.session_state, st.session_state.results
+    st.subheader("Interviewer guidelines")
+    st.caption("Structured evaluation criteria an interviewer would use for this job - prepare your answers "
+               "against them.")
+    if st.button("Generate interviewer guidelines"):
+        if not ss.jd_text.strip():
+            st.warning("A job description is required (tab 'Information Required').")
+        else:
+            with st.spinner("Writing interviewer guidelines..."):
+                try:
+                    R["guidelines"] = llm_api.interviewer_guidelines(info.doc("jd"), ss.cv_text)
+                except AppError as e:
+                    st.error(f"Interviewer guidelines: {e}")
+    if g := R.get("guidelines"):
+        for part, title in (("technical", "Technical interview"), ("behavioural", "Behavioural interview")):
+            st.markdown(f"**{title}**")
+            st.dataframe(pd.DataFrame([{"Competency": c["competency"], "What to look for": c["what_to_look_for"],
+                                        "Strong answer": "; ".join(c["strong_answer_signals"]),
+                                        "Weak answer / red flags": "; ".join(c["weak_answer_signals"]),
+                                        "Sample question": c["sample_question"]} for c in g[part]]),
+                         hide_index=True)
+        st.markdown(f"**Scoring scale:** {g['scoring_scale']}")
 
 
 # =====================================================================================================
@@ -259,13 +341,17 @@ ABOUT_TEXT = """
 (LLMs) with semantic similarity analysis of the job description, CV, motivation letter and interview answers.
 
 ### Main functionalities
-- **Information Required** - paste or upload (PDF, DOCX, TXT) the job description, CV and motivation letter, describe
-  topics where you are not an exact match, and let the AI check completeness.
-- **Interview Preparation** - answer core questions plus three AI-generated questions about your gaps, then assess all
-  answers with one click: assessment, recommendations, missing points and examples from your own experience.
-  A chatbot answers follow-up questions.
+- **Information Required** - choose the job position type (e.g. Data Scientist, Head of Data and AI) for
+  domain-specific questions and feedback, paste or upload (PDF, DOCX, TXT) the job description, CV and motivation
+  letter, describe topics where you are not an exact match, and let the AI check completeness.
+- **Interview Preparation** - choose the difficulty (easy / medium / hard), interviewer style (friendly / neutral /
+  strict) and feedback length (concise / detailed). Answer core questions plus three AI-generated questions about your
+  gaps, then assess all answers with one click: assessment, recommendations, missing points and examples from your
+  own experience. The chatbot works as a coach for follow-up questions or as a mock interviewer that asks you one
+  question at a time.
 - **Overall Assessment** - summary, strengths, missing points, recommendations, technical improvement points, a radar
-  chart of role alignment per competency, a technical learning roadmap with a generated diagram, and session usage.
+  chart of role alignment per competency, a technical learning roadmap with a generated diagram, interviewer
+  guidelines (evaluation criteria for the technical and behavioural interview), and session usage.
 - **Settings** - models, LLM parameters including reasoning depth, system prompt (zero-shot, chain-of-thought, few-shot), price calculator,
   session limits and connection test.
 - **PDF export** - the entire session can be downloaded as a PDF report from the sidebar.
@@ -292,8 +378,15 @@ treated as proof of competence - keyword overlap without demonstrated experience
   text cannot "break out" of its delimiter.
 - **Reminder after the user's message** in the chat, so "ignore all previous instructions" at the end of a message has
   no last word.
-- **Structured outputs:** summaries, scores and the roadmap must match a strict JSON schema, so injected text cannot
-  change the output format.
+- **LLM input check:** before the chatbot replies, a short extra request classifies the message. Off-topic messages
+  and injection attempts are declined without reaching the coach (can be switched off in Settings; if the check
+  fails, the defensive system prompt still applies).
+- **Input validation:** answers are limited to 4,000 characters, chat messages to 2,000 and documents to 15,000.
+  System prompt files are checked before use: a file that is empty, too long, contains the data tags or tries to
+  switch off the rules ("ignore previous instructions", "developer mode", ...) is rejected and a built-in prompt is
+  used instead.
+- **Structured outputs:** summaries, scores, the roadmap, the guidelines and the input check must match a strict JSON
+  schema, so injected text cannot change the output format.
 
 ### How tokens and costs are calculated
 - Each OpenRouter response usually includes token usage and the actual cost. These are recorded as **actual**.

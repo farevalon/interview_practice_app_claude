@@ -9,12 +9,20 @@ Requires Python 3.15 (`.python-version`) and `uv`. `OPENROUTER_API_KEY` goes in 
 ```bash
 uv sync                                                        # install deps into .venv
 uv run streamlit run src/interview_practice_app_claude/app.py  # run the app
+uv run interview-practice-app                                  # same, via the console script (extra args go to streamlit)
 uv add <pkg>                                                   # add a dependency; also update requirements.txt
+uv run python scripts/compare_prompts.py                       # prompt/settings comparison (PAID calls, ask first)
 ```
 
-The `interview-practice-app` console script in `pyproject.toml` points to `interview_practice_app_claude:main`, but
-`__init__.py` is empty, so the script does not work yet. README.md still describes an older layout
-(`interview_practice_app_simple/`, `config.py`, `openrouter.py`, ...); the code below is the source of truth.
+The console script calls `main()` in `__init__.py`, which runs `streamlit run app.py` through `streamlit.web.cli`.
+It must not import `app.py`, because that module renders the page when imported. `fpdf2` and `plotly` are declared
+dependencies but not imported anywhere (the PDF uses ReportLab, the radar chart matplotlib).
+
+`scripts/compare_prompts.py` doesn't use Streamlit. It imports `llm_api` and rebuilds the assessment messages
+itself (`ASSESS_TASK`, `GUARDRAILS`, `wrap`, `language_rule`), so if you change how `ask()` composes messages, update
+`messages()` there too. It uses only fictional data from `scripts/sample_data/` and writes to `scripts/results/`.
+The README's "Prompt and settings experiments" and "LLM critique" sections document its results for the course
+review. Update them when prompts or defaults change.
 
 System prompts are the `.txt`/`.md` files in root `prompts/`. Each one appears in the Settings dropdown; the default
 is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_zero_shot.txt`). If you rename a prompt file, update that
@@ -47,7 +55,9 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   `Field(description=...)` on each field.
   - **Input:** `PromptConfig` (task, system prompt, language, max tokens) is validated in `ask()`. `ChatRequest`,
     `EmbeddingRequest` and `ImageRequest` are built before each call and sent with `**request.model_dump()`.
-  - **Output:** `GapQuestions`, `OverallAssessment`, `Competencies`, `CompetencyScores` and `Roadmap`.
+  - **Output:** `GapQuestions`, `OverallAssessment`, `Competencies`, `CompetencyScores`, `Roadmap`,
+    `InterviewerGuidelines` and `InputCheck`. The per-answer assessment (`ASSESS_TASK`) and the completeness check
+    are still free-text Markdown.
     `ask_json(task, Schema)` sends `schemas.response_format(Schema)`, an OpenAI-style
     `{"type": "json_schema", "json_schema": {"strict": True, "schema": Schema.model_json_schema()}}`, plus
     `provider.require_parameters` so OpenRouter only routes to providers that support it. The answer is parsed with
@@ -86,6 +96,21 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   wraps it in `<document>`, `<interview_question>`, `<candidate_answer>` or `<user_message>` and removes those tags
   from the text itself. When you add a new tag, list it in `DATA_TAGS` and in rule 4 of `GUARDRAILS`. Chat user turns
   are wrapped only in the request; `ss.chat` keeps the raw text, and the latest turn gets `CHAT_REMINDER` appended.
+  Further layers:
+  - `validate_system_prompt()`, called in `resolve_system_prompt()`, rejects prompt files that are empty, longer
+    than 20k characters, contain data tags or match `OVERRIDE_PATTERN`. A rejected file falls back to
+    `DEFAULT_SYSTEM` and Settings shows a warning. Keep new prompt files free of such phrases.
+  - The LLM input check `screen_message()` (`schemas.InputCheck`, toggle `input_check`, on by default) classifies
+    each chat message first. A flagged message gets `SCREEN_REFUSAL`; if the check itself fails, the message
+    goes through.
+  - Length limits: `MAX_ANSWER_CHARS`, `MAX_CHAT_CHARS` (`app.py`), `MAX_DOC_CHARS` (`info_acquisition.py`).
+- **Job position type** (tab 1, key `job_role`): `JOB_ROLES` in `llm_api.py` holds the domain focus per role.
+  `role_rule()` adds it to every system message, in `ask()` and in the chatbot. Changing it also triggers a new
+  answer assessment.
+- **Practice options** (tab 2, user-facing): `difficulty`, `persona` and `detail` map to the `DIFFICULTY`,
+  `PERSONAS` and `DETAIL` texts in `llm_api.py`. `practice_rules(...)` turns them into prompt text for the gap
+  questions, `ASSESS_TASK` (`{style}`) and the chatbot. In "Mock interviewer" chat mode the system message adds `MOCK_INTERVIEW`. `GUARDRAILS` rule 1 allows
+  that interviewer role only when the system message switches it on.
 - All results live in `st.session_state.results`. A failed step shows an error and keeps earlier results.
 
 ### Streamlit conventions
@@ -94,8 +119,8 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
 - Document extraction and clearing write the `{field}_text` widget key **inside an `on_click` callback**
   (`_document_cb`). That is the only safe way to set a widget's value programmatically. Gap-question answers are
   reset before their widgets are rendered in the same run, for the same reason.
-- "Assess answers" only sends answers that are new or changed since their last assessment, then calls `st.rerun()`
-  so the assessments appear under their questions.
+- "Assess answers" only sends answers whose text, practice options (`style`) or `job_role` changed since their last
+  assessment, then calls `st.rerun()` so the assessments appear under their questions.
 - LangChain is intentionally not used: `langsmith` → `zstandard` cannot be built on Python 3.15/Windows without the
   MSVC build tools. The `openai` SDK installs from prebuilt wheels.
 - Load the `developing-with-streamlit` skill for UI work. `.claude/skills/` and `.agents/skills/` hold symlinks
@@ -103,10 +128,17 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
 
 ## Git workflow
 
-- Every commit, push and pull request made from Claude Code must credit Claude Code as an author:
-  - **Commits:** end the message with the trailer `Co-Authored-By: Claude Code <noreply@anthropic.com>`. It has to
-    be present before pushing.
+- Every commit, push and pull request made from Claude Code must credit Claude Code as author, and Claude must appear
+  in the GitHub Contributors list:
+  - **Commits with code Claude wrote:** make Claude Code the commit author, and credit the user with a trailer:
+    `git commit --author="Claude Code <noreply@anthropic.com>"`, with the message ending in
+    `Co-Authored-By: <git config user.name> <git config user.email>`. GitHub links `noreply@anthropic.com` to the
+    account `claude`, which then counts as a contributor once the commits reach `main`. Co-author trailers alone don't
+    count. The user stays the committer.
+  - **Commits of the user's own changes** (e.g. prompt files they edited): keep the user as author and end the message
+    with `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
+  - **Pushes:** check `git log --format='%an | %(trailers:key=Co-Authored-By,valueonly)'` before pushing.
   - **Pull requests:** end the description with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
-    and add a line `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
+    and a line `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
 - Work happens on feature branches; pull requests target `main`. The remote is `origin` (GitHub); use the `gh` CLI.
 - Don't commit `.env`, `.claude/settings.local.json` or `docs/` (exported PDFs with CV data); all are gitignored.

@@ -52,8 +52,13 @@ def _document_cb(field: str, clear: bool = False):
             text = data.decode("utf-8", errors="replace")
         else:
             raise ValueError("Unsupported file type - use PDF, DOCX or TXT.")
-        ss[f"{field}_text"] = text = text.strip()
-        ss[f"_msg_{field}"] = (("success", f"Extracted {len(text):,} characters from {file.name} - edit below if needed.")
+        text = text.strip()
+        cut = len(text) > MAX_DOC_CHARS
+        ss[f"{field}_text"] = text = text[:MAX_DOC_CHARS]  # the text area has the same max_chars limit
+        ss[f"_msg_{field}"] = (("warning" if cut else "success",
+                                f"Extracted {len(text):,} characters from {file.name}"
+                                + (f" (shortened to the limit of {MAX_DOC_CHARS:,})" if cut else "")
+                                + " - edit below if needed.")
                                if text else ("warning", "No text found (scanned PDF?). Paste the text manually."))
     except Exception as e:  # corrupt or unsupported files
         ss[f"_msg_{field}"] = ("error", f"Extraction failed: {e}")
@@ -61,6 +66,10 @@ def _document_cb(field: str, clear: bool = False):
 
 def render_info_tab():
     ss = st.session_state
+    with st.container(border=True):
+        st.selectbox("Job position type", list(llm_api.JOB_ROLES), key="job_role",
+                     help="Adds domain focus (typical competencies, what strong evidence looks like) to all questions, "
+                          "assessments and the chatbot. The job description always takes precedence.")
     for f, label in DOC_FIELDS.items():
         with st.container(border=True):
             st.markdown(f"**{label}**")
@@ -73,6 +82,7 @@ def render_info_tab():
                 if msg := ss.pop(f"_msg_{f}", None):
                     getattr(st, msg[0])(msg[1])
             st.text_area(label, key=f"{f}_text", height=110 if f == "gaps" else 180, label_visibility="collapsed",
+                         max_chars=MAX_DOC_CHARS,
                          placeholder="Describe requirements/technologies with limited experience..." if f == "gaps"
                          else f"Paste or extract the {label.lower()}...")
     if st.button("Check Information Completeness", type="primary"):
