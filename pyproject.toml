@@ -32,6 +32,11 @@ module-name = "interview_practice_app_claude"
 requires = ["uv_build>=0.13.3,<0.14.0"]
 build-backend = "uv_build"
 
+[dependency-groups]
+dev = [
+    "deepeval>=4.3.6",
+]
+
 [tool.pyright]
 # app.py puts its own folder on sys.path, so the modules import each other by bare name.
 extraPaths = ["src/interview_practice_app_claude"]

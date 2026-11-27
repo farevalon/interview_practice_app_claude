@@ -12,6 +12,7 @@ uv run streamlit run src/interview_practice_app_claude/app.py  # run the app
 uv run interview-practice-app                                  # same, via the console script (extra args go to streamlit)
 uv add <pkg>                                                   # add a dependency; also update requirements.txt
 uv run python scripts/compare_prompts.py                       # prompt/settings comparison (PAID calls, ask first)
+uv run python scripts/judge_prompts.py                         # LLM-as-a-judge with deepeval (PAID, ~$0.21, ask first)
 ```
 
 The console script calls `main()` in `__init__.py`, which runs `streamlit run app.py` through `streamlit.web.cli`.
@@ -21,8 +22,13 @@ dependencies but not imported anywhere (the PDF uses ReportLab, the radar chart 
 `scripts/compare_prompts.py` doesn't use Streamlit. It imports `llm_api` and rebuilds the assessment messages
 itself (`ASSESS_TASK`, `GUARDRAILS`, `wrap`, `language_rule`), so if you change how `ask()` composes messages, update
 `messages()` there too. It uses only fictional data from `scripts/sample_data/` and writes to `scripts/results/`.
-The README's "Prompt and settings experiments" and "LLM critique" sections document its results for the course
-review. Update them when prompts or defaults change.
+`scripts/judge_prompts.py` (LLM-as-a-judge, also PAID) imports `compare_prompts` for generation and scores the
+outputs with deepeval G-Eval metrics. The judge is deepeval's `OpenRouterModel` (`anthropic/claude-sonnet-5.5` by
+default, a different family from the model under test). deepeval is a **dev** dependency (`[dependency-groups]
+dev`), so the app and `requirements.txt` don't need it. The script sets `DEEPEVAL_TELEMETRY_OPT_OUT=1` and calls
+`load_dotenv` before importing deepeval; keep that order. The README sections "Prompt and settings
+experiments", "LLM-as-a-judge evaluation" and "LLM critique" document these results for the course review. Update
+them when prompts or defaults change.
 
 System prompts are the `.txt`/`.md` files in root `prompts/`. Each one appears in the Settings dropdown; the default
 is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_zero_shot.txt`). If you rename a prompt file, update that
