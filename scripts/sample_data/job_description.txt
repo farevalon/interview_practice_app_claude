@@ -1,0 +1,23 @@
+Data Engineer (m/f/d) - Nordlicht Logistics GmbH (fictional company, sample data)
+
+We are looking for a Data Engineer to build and run the data platform behind our route-planning and warehouse
+analytics.
+
+Responsibilities
+- Design, build and maintain batch and streaming data pipelines (Python, Apache Spark, Kafka).
+- Model data in our cloud data warehouse (Snowflake) and keep transformations tested and documented (dbt).
+- Orchestrate workflows with Apache Airflow and monitor data quality.
+- Deploy infrastructure on AWS with Terraform; containerise services with Docker.
+- Work with analysts and product managers to turn business questions into reliable datasets.
+
+Requirements
+- 3+ years of experience as a data engineer or in a similar role.
+- Strong Python and SQL.
+- Hands-on experience with Spark and at least one orchestration tool (Airflow, Dagster, Prefect).
+- Experience with a cloud provider, ideally AWS.
+- Good communication skills in English; German is a plus.
+
+Nice to have
+- Kafka or another streaming platform.
+- Infrastructure as code (Terraform).
+- Experience with data quality frameworks (Great Expectations, dbt tests).
