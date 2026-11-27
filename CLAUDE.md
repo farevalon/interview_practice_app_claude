@@ -73,8 +73,8 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   - **Input:** `PromptConfig` (task, system prompt, language, max tokens) is validated in `ask()`. `ChatRequest`,
     `EmbeddingRequest` and `ImageRequest` are built before each call and sent with `**request.model_dump()`.
   - **Output:** `GapQuestions`, `OverallAssessment`, `Competencies`, `CompetencyScores`, `Roadmap`,
-    `InterviewerGuidelines` and `InputCheck`. The per-answer assessment (`ASSESS_TASK`) and the completeness check
-    are still free-text Markdown.
+    `InterviewerGuidelines`, `InterviewTurn` and `InputCheck`. The per-answer assessment (`ASSESS_TASK`) and the
+    completeness check are still free-text Markdown.
     `ask_json(task, Schema)` sends `schemas.response_format(Schema)`, an OpenAI-style
     `{"type": "json_schema", "json_schema": {"strict": True, "schema": Schema.model_json_schema()}}`, plus
     `provider.require_parameters` so OpenRouter only routes to providers that support it. The answer is parsed with
@@ -83,6 +83,8 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
     `supports(model, param)`, which reads `supported_parameters` from the public catalog (cached 1 h), and leaves out
     `temperature` for models that don't accept it. The current reasoning models don't. Apply the same check to any
     new optional parameter.
+  - State scales and lengths explicitly in descriptions (e.g. "an integer from 0 to 100, NOT a 1-10 scale",
+    "one sentence of at most 30 words"): the open-weight `deepseek/deepseek-v4.1-flash` otherwise scored 1-10.
   - **Strict-schema rules:** every output field must be required (no defaults) and objects must forbid extra keys.
     Don't use `Field` constraints such as `ge`/`min_length` on output models, because they become schema keywords
     some providers reject. Put the rule in the `description` and enforce it with a validator that isn't part of the
@@ -144,6 +146,10 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   `llm_api.llm_with_tools()`, which always goes through LangChain (`bind_tools`) and shares the cost guard and usage
   recording via `_request_params()`. The nodes call `st.session_state` through `llm_api`; LangGraph runs them in the
   script thread, so this works.
+
+  The "How the interviewer agent works" expander renders `interviewer_agent.DIAGRAM`, a hand-written Mermaid
+  flowchart, with `st.mermaid_chart`. LangGraph's `draw_mermaid()` output did not render, so keep `DIAGRAM` in
+  sync with `build_graph()` when you change nodes or edges.
 - All results live in `st.session_state.results`. A failed step shows an error and keeps earlier results.
 
 ### Streamlit conventions
@@ -175,4 +181,5 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   - **Pull requests:** end the description with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
     and a line `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
 - Work happens on feature branches; pull requests target `main`. The remote is `origin` (GitHub); use the `gh` CLI.
-- Don't commit `.env`, `.claude/settings.local.json` or `docs/` (exported PDFs with CV data); all are gitignored.
+- Don't commit `.env`, `.claude/settings.local.json` or `docs/` (exported PDFs with CV data); all are gitignored,
+  as are `.vscode/` and deepeval's `.deepeval/` cache. `scripts/results/` is committed on purpose (README evidence).
