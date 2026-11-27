@@ -15,7 +15,7 @@ A Streamlit app that helps jobseekers prepare for a specific job interview. It u
 
 ## Installation
 
-Requires Python 3.15.
+Requires Python 3.14.
 
 ```bash
 # with uv (recommended)
@@ -290,5 +290,6 @@ generation fails, the text roadmap is still shown.
 
 OpenRouter is called with the official `openai` Python SDK pointed at OpenRouter's base URL. OpenRouter-only
 parameters (usage with cost, reasoning, provider routing) are sent in `extra_body`. `requests` is only used for the
-public model catalog (prices, supported parameters) and to download a generated image when it comes as a URL. LangChain was evaluated but not used: its dependency `langsmith` requires `zstandard`, which has no prebuilt wheel for Python 3.15 on Windows and
-fails to build without the Microsoft C++ Build Tools.
+public model catalog (prices, supported parameters) and to download a generated image when it comes as a URL. The project uses Python 3.14 rather than 3.15. LangChain's dependency `langsmith` requires `zstandard`, which has
+no prebuilt wheel for Python 3.15 on Windows and fails to build there without the Microsoft C++ Build Tools. On 3.14
+it installs normally.

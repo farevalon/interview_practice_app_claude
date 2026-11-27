@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-Requires Python 3.15 (`.python-version`) and `uv`. `OPENROUTER_API_KEY` goes in `<root>/.env` (see `.env.example`).
+Requires Python 3.14 (`.python-version`) and `uv`. `OPENROUTER_API_KEY` goes in `<root>/.env` (see `.env.example`).
 
 ```bash
 uv sync                                                        # install deps into .venv
@@ -127,8 +127,9 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   reset before their widgets are rendered in the same run, for the same reason.
 - "Assess answers" only sends answers whose text, practice options (`style`) or `job_role` changed since their last
   assessment, then calls `st.rerun()` so the assessments appear under their questions.
-- LangChain is intentionally not used: `langsmith` → `zstandard` cannot be built on Python 3.15/Windows without the
-  MSVC build tools. The `openai` SDK installs from prebuilt wheels.
+- The project is pinned to Python 3.14, not 3.15: LangChain's dependency chain `langsmith` → `zstandard` has no
+  Windows wheel for 3.15 and needs the MSVC build tools there. Don't raise the Python version without checking that
+  `zstandard` installs from a wheel.
 - Load the `developing-with-streamlit` skill for UI work. `.claude/skills/` and `.agents/skills/` hold symlinks
   into `.venv`, so the skill resolves only after `uv sync`.
 
