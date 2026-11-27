@@ -304,8 +304,9 @@ class InterviewTurn(StrictModel):
     """The interviewer agent's assessment of the last answer and its decision what to ask next."""
 
     score: Annotated[int, BeforeValidator(clamp_0_100)] = Field(
-        description="Evidence for the current competency shown so far, 0-100: strong 70-100, partial 35-69, "
-                    "missing 0-34. Judge only what the candidate actually said",
+        description="Evidence for the current competency shown so far, as an integer from 0 to 100 (a percentage, "
+                    "NOT a 1-10 or 1-5 scale): strong 70-100, partial 35-69, missing 0-34. A concrete answer with "
+                    "measurable results is at least partial. Judge only what the candidate actually said",
     )
 
     feedback: str = Field(
@@ -337,7 +338,8 @@ class InterviewTurn(StrictModel):
     )
 
     reason: str = Field(
-        description="Why this is the best next step, one sentence (shown to the candidate for transparency)",
+        description="Why this is the best next step, exactly one short sentence of at most 30 words (shown to the "
+                    "candidate for transparency)",
     )
 
 
