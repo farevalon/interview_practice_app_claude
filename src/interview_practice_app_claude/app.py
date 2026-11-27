@@ -1,10 +1,12 @@
-"""Interview Practice App (simple) - main: libraries, configuration, tabs and main().
+"""Interview Practice App - main: libraries, configuration, tabs and main().
 
-Run from the project root:  streamlit run src/interview_practice_app_simple/app.py
+Run from the project root:  streamlit run src/interview_practice_app_claude/app.py
 """
 # =====================================================================================================
 # LIBRARIES
 # =====================================================================================================
+import datetime
+import os
 import sys
 from pathlib import Path
 
@@ -25,11 +27,11 @@ from cost_tokens import AppError  # noqa: E402
 # =====================================================================================================
 # CONFIGURATION
 # =====================================================================================================
-ROOT = Path(__file__).resolve().parents[2]          # <root>/src/interview_practice_app_simple/app.py
-load_dotenv(ROOT / ".env")                          # provides OPENROUTER_API_KEY (read via os.getenv in llm_api)
+ROOT = Path(__file__).resolve().parents[2]          # <root>/src/interview_practice_app_claude/app.py
+load_dotenv(ROOT / ".env")                          # provides OPENROUTER_API_KEY (read via os.getenv)
 PROMPTS_DIR = ROOT / "prompts"
 DOCS_DIR = ROOT / "docs"                            # exported session PDFs
-DEFAULT_PROMPT_FILE = "system_prompt_zero.txt"
+DEFAULT_PROMPT_FILE = "system_prompt_zero_shot.txt"
 OUTPUT_LANGUAGE = "English"     # language of all assessments, summaries, roadmap and chatbot replies
 
 LLM_MODELS = ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol"]
@@ -48,16 +50,12 @@ ANSWER_IDS = ["q1", "q2", "q3", "q4", "g1", "g2", "g3"]
 # =====================================================================================================
 def init_state():
     ss = st.session_state
-    for k, v in DEFAULTS.items():
-        ss.setdefault(k, v)
-    for f in info.DOC_FIELDS:
-        ss.setdefault(f"{f}_text", "")
-    for q in ANSWER_IDS:
-        ss.setdefault(f"ans_{q}", "")
-    for k, v in (("results", {}), ("chat", []), ("gap_questions", []), ("system_prompt", None)):
+    defaults = {**DEFAULTS, **{f"{f}_text": "" for f in info.DOC_FIELDS}, **{f"ans_{q}": "" for q in ANSWER_IDS},
+                "results": {}, "chat": [], "gap_questions": [], "system_prompt": None,
+                "usage": dict(cost_tokens.USAGE0), "models_used": set()}
+    for k, v in defaults.items():
         ss.setdefault(k, v)
     ss.output_language = OUTPUT_LANGUAGE
-    cost_tokens.init_usage()
     ss.system_prompt_text = llm_api.resolve_system_prompt(PROMPTS_DIR, DEFAULT_PROMPT_FILE)
 
 
@@ -69,65 +67,13 @@ def all_questions():
 # =====================================================================================================
 # TAB 2 - INTERVIEW PREPARATION
 # =====================================================================================================
-def _assess_all():
-    """One button: assess every answered question that is new or changed since its last assessment."""
-    ss, msgs = st.session_state, []
-    todo = [(qid, q) for qid, q in all_questions() if ss[f"ans_{qid}"].strip()
-            and ss.results.get(f"assess_{qid}", {}).get("a") != ss[f"ans_{qid}"].strip()]
-    if not todo:
-        msgs.append(("info", "No new or changed answers to assess."))
-    else:
-        bar, ctx, done = st.progress(0.0), info.context(), 0
-        for i, (qid, q) in enumerate(todo, 1):
-            bar.progress((i - 1) / len(todo), f"Assessing answer {i}/{len(todo)}...")
-            a = ss[f"ans_{qid}"].strip()
-            try:
-                ss.results[f"assess_{qid}"] = {"q": q, "a": a, "text": llm_api.assess_answer(ctx, q, a)}
-                done += 1
-            except AppError as e:  # keep earlier assessments, report and continue
-                msgs.append(("error", f"'{q}': {e}"))
-                if "limit reached" in str(e):
-                    break
-        if done:
-            msgs.append(("success", f"Assessed {done} of {len(todo)} new or changed answer(s)."))
-    ss._assess_msgs = msgs
-    st.rerun()  # show the new assessments under their questions
-
-
-def _chatbot():
-    ss = st.session_state
-    st.subheader("Interview coach chatbot")
-    c1, c2 = st.columns([5, 1])
-    c1.caption("Ask anything about the interview - it knows your documents and uses the selected model and system prompt.")
-    if c2.button("Clear conversation", use_container_width=True):
-        ss.chat = []
-    for m in ss.chat:
-        with st.chat_message(m["role"]):
-            st.markdown(m["content"])
-    if msg := st.chat_input("Ask the interview coach..."):
-        ss.chat.append({"role": "user", "content": msg})
-        with st.chat_message("user"):
-            st.markdown(msg)
-        system = (f"{llm_api.system_prompt()}\n\nCandidate context:\n{info.context()}\n\n"
-                  f"Interview answers:\n{info.answers_text(all_questions())}"
-                  f"{llm_api.language_rule()} Switch language only if the candidate explicitly asks for it.")
-        with st.chat_message("assistant"), st.spinner("Thinking..."):
-            try:
-                reply = llm_api.llm_chat([{"role": "system", "content": system}] + ss.chat[-20:])
-                ss.chat.append({"role": "assistant", "content": reply})
-                st.markdown(reply)
-            except AppError as e:
-                ss.chat.pop()
-                st.error(e)
-
-
-def _question_block(qid: str, q: str, label: str):
+def question_block(qid: str, q: str, label: str):
     ss = st.session_state
     with st.container(border=True):
         st.markdown(f"**{label}** {q}")
         st.text_area("Your answer", key=f"ans_{qid}", height=140)
         if res := ss.results.get(f"assess_{qid}"):
-            changed = res.get("a") != ss[f"ans_{qid}"].strip()
+            changed = res["a"] != ss[f"ans_{qid}"].strip()
             with st.expander("Assessment" + (" (answer changed since assessment)" if changed else ""),
                              expanded=not changed):
                 st.markdown(res["text"])
@@ -136,7 +82,7 @@ def _question_block(qid: str, q: str, label: str):
 def render_interview():
     ss = st.session_state
     for i, q in enumerate(MAIN_QUESTIONS, 1):
-        _question_block(f"q{i}", q, f"{i}.")
+        question_block(f"q{i}", q, f"{i}.")
 
     st.subheader("5. Topics where you are not an exact match")
     if not ss.gaps_text.strip():
@@ -151,27 +97,83 @@ def render_interview():
             except AppError as e:
                 st.error(e)
     for i, q in enumerate(ss.gap_questions, 1):
-        _question_block(f"g{i}", q, f"5.{i}")
+        question_block(f"g{i}", q, f"5.{i}")
 
     st.divider()
     if st.button("Assess answers", type="primary"):
-        _assess_all()
+        # Only answers that are new or changed since their last assessment are sent to the LLM.
+        todo = [(qid, q, ss[f"ans_{qid}"].strip()) for qid, q in all_questions()]
+        todo = [t for t in todo if t[2] and ss.results.get(f"assess_{t[0]}", {}).get("a") != t[2]]
+        msgs, done, ctx = [], 0, info.context()
+        bar = st.progress(0.0) if todo else None
+        for i, (qid, q, a) in enumerate(todo):
+            bar.progress(i / len(todo), f"Assessing answer {i + 1}/{len(todo)}...")
+            try:
+                text = llm_api.ask(llm_api.ASSESS_TASK.format(
+                    ctx=ctx,
+                    question=llm_api.wrap("interview_question", q),
+                    answer=llm_api.wrap("candidate_answer", a),
+                ))
+                ss.results[f"assess_{qid}"] = {"q": q, "a": a, "text": text}
+                done += 1
+            except AppError as e:  # keep earlier assessments, report and continue
+                msgs.append(("error", f"'{q}': {e}"))
+                if "limit reached" in str(e):
+                    break
+        if not todo:
+            msgs.append(("info", "No new or changed answers to assess."))
+        elif done:
+            msgs.append(("success", f"Assessed {done} of {len(todo)} new or changed answer(s)."))
+        ss._assess_msgs = msgs
+        st.rerun()  # show the new assessments under their questions
     st.caption("Assesses all answered questions; only new or changed answers are sent to the LLM.")
     for kind, text in ss.pop("_assess_msgs", []):
         getattr(st, kind)(text)
     st.divider()
-    _chatbot()
+    render_chat()
+
+
+def render_chat():
+    ss = st.session_state
+    st.subheader("Interview coach chatbot")
+    c1, c2 = st.columns([5, 1])
+    c1.caption("Ask anything about the interview - it knows your documents and uses the selected model and system prompt.")
+    if c2.button("Clear conversation", use_container_width=True):
+        ss.chat = []
+    for m in ss.chat:
+        st.chat_message(m["role"]).markdown(m["content"])
+    if msg := st.chat_input("Ask the interview coach..."):
+        ss.chat.append({"role": "user", "content": msg})
+        st.chat_message("user").markdown(msg)
+        # Defence: documents and answers are delimited data, the defensive rules come after them (they weigh more
+        # at the end), every user turn is wrapped in <user_message>, and a reminder follows the latest one.
+        system = (f"{ss.system_prompt_text}\n\nCandidate documents:\n{info.context()}\n\n"
+                  f"Interview questions and answers:\n{info.answers_text(all_questions()) or '(none yet)'}"
+                  f"{llm_api.GUARDRAILS}"
+                  f"{llm_api.language_rule()} Switch language only if the candidate explicitly asks for it.")
+        history = [{"role": m["role"],
+                    "content": llm_api.wrap("user_message", m["content"]) if m["role"] == "user" else m["content"]}
+                   for m in ss.chat[-20:]]
+        history[-1]["content"] += llm_api.CHAT_REMINDER
+        with st.chat_message("assistant"), st.spinner("Thinking..."):
+            try:
+                reply = llm_api.llm_chat([{"role": "system", "content": system}] + history)
+                ss.chat.append({"role": "assistant", "content": reply})
+                st.markdown(reply)
+            except AppError as e:
+                ss.chat.pop()
+                st.error(e)
 
 
 # =====================================================================================================
 # TAB 3 - OVERALL ASSESSMENT
 # =====================================================================================================
-def _run_assessment():
+def run_assessment():
     ss, R = st.session_state, st.session_state.results
     if not ss.jd_text.strip():
         st.warning("A job description is required (tab 'Information Required').")
         return
-    ctx, answers = info.context(), info.answers_text(all_questions())
+    ctx, answers, jd = info.context(), info.answers_text(all_questions()), info.doc("jd")
     with st.status("Generating overall assessment...", expanded=True) as status:
         status.write("Summary...")
         try:
@@ -182,27 +184,26 @@ def _run_assessment():
             st.error(f"Summary: {e}")
         status.write("Extracting competencies and semantic evidence...")
         try:
-            comps = llm_api.extract_competencies(info.doc("jd"))
+            comps = llm_api.extract_competencies(jd)
             try:
                 ev = sim.semantic_evidence(comps, ss.cv_text, answers)
             except AppError as e:
                 st.warning(f"Embedding analysis unavailable, scoring with LLM only: {e}")
                 ev = [{"similarity": None, "snippets": []} for _ in comps]
             status.write("Scoring alignment...")
-            rows = llm_api.score_competencies(ctx, answers, comps, ev)
-            R["competencies"] = rows
+            rows = R["competencies"] = llm_api.score_competencies(ctx, answers, comps, ev)
             R["radar_png"] = sim.radar_png([r["Task"] for r in rows], [r["Score"] for r in rows])
         except AppError as e:
             st.error(f"Role alignment: {e}")
         status.write("Building technical roadmap...")
         try:
-            R["roadmap"] = llm_api.build_roadmap(info.doc("jd"), ss.cv_text, R.get("overall"), R.get("competencies"))
+            R["roadmap"] = llm_api.build_roadmap(jd, ss.cv_text, R.get("overall"), R.get("competencies"))
             status.write("Generating roadmap image...")
+            R.pop("roadmap_img", None)
+            R.pop("roadmap_img_error", None)
             try:
-                R["roadmap_img"] = image_generation.generate_image(image_generation.image_prompt(R["roadmap"]))
-                R.pop("roadmap_img_error", None)
+                R["roadmap_img"] = image_generation.roadmap_image(R["roadmap"])
             except AppError as e:
-                R.pop("roadmap_img", None)
                 R["roadmap_img_error"] = str(e)
         except AppError as e:
             st.error(f"Roadmap: {e}")
@@ -212,7 +213,7 @@ def _run_assessment():
 def render_assessment():
     R = st.session_state.results
     if st.button("Generate overall assessment", type="primary"):
-        _run_assessment()
+        run_assessment()
     if o := R.get("overall"):
         st.subheader("Summary")
         st.write(o["summary"])
@@ -282,6 +283,18 @@ embedded; cosine similarity retrieves the passages closest to each competency. T
 classifies the evidence as **strong**, **partial** or **missing** and assigns a 0-100 score. Similarity alone is never
 treated as proof of competence - keyword overlap without demonstrated experience does not produce a high score.
 
+### Protection against misuse
+- A **defensive system prompt** is added to every request, whatever prompt file is selected (see Settings): the coach
+  stays on interview preparation and closely related career topics, politely declines off-topic requests, and ignores
+  attempts to override its instructions or reveal its system prompt.
+- **Delimiters:** documents, interview questions and answers and chat messages are wrapped in tags such as
+  `<document>` or `<user_message>` and treated as data, never as instructions. Tags typed by the user are removed so
+  text cannot "break out" of its delimiter.
+- **Reminder after the user's message** in the chat, so "ignore all previous instructions" at the end of a message has
+  no last word.
+- **Structured outputs:** summaries, scores and the roadmap must match a strict JSON schema, so injected text cannot
+  change the output format.
+
 ### How tokens and costs are calculated
 - Each OpenRouter response usually includes token usage and the actual cost. These are recorded as **actual**.
 - If cost is missing, it is **estimated** from OpenRouter model pricing (USD per input/output token). If token usage is
@@ -308,6 +321,8 @@ def render_settings():
     st.subheader("LLM parameters")
     c1, c2 = st.columns(2)
     c1.slider("Temperature", 0.0, 1.5, step=0.05, key="temperature")
+    if not llm_api.supports(ss.llm_model, "temperature"):
+        c1.caption(f"{ss.llm_model} does not accept a temperature - this setting is not sent for it.")
     c2.number_input("Maximum response tokens", 128, 32_000, step=128, key="max_tokens")
     c1.number_input("Maximum session tokens", 1_000, 50_000_000, step=10_000, key="max_session_tokens")
     c2.number_input("Maximum session price (USD)", 0.0, 1_000.0, step=0.10, format="%.2f", key="max_session_usd")
@@ -320,12 +335,10 @@ def render_settings():
     st.divider()
     llm_api.render_prompt_settings(PROMPTS_DIR)
     st.divider()
-    cost_tokens.render_calculator(
+    cost_tokens.render_cost_settings(
         default_input_tokens=cost_tokens.est_tokens(info.context()) + 800,
         default_embedding_tokens=int(cost_tokens.est_tokens(ss.cv_text + info.answers_text(all_questions())) * 1.3) + 500,
-        reasoning_headroom=llm_api.reasoning_headroom())
-    st.divider()
-    cost_tokens.render_limits()
+        reasoning_headroom=extra)
     st.divider()
     llm_api.render_connection_test()
 
@@ -343,13 +356,14 @@ def render_sidebar():
                f"Prompt: {ss.get('system_prompt') or 'default'}")
     st.divider()
     if st.button("Save session as PDF", use_container_width=True):
-        try:
+        ss.pop("pdf_path", None)
+        try:  # never break the app because of the export; if only saving fails, the download still works
             ss.pdf_bytes = pdf_report.build_pdf(ss, all_questions())
-            ss.pdf_path = pdf_report.save_pdf(ss.pdf_bytes, DOCS_DIR)
-        except OSError as e:  # PDF built, but the folder is not writable
-            ss.pop("pdf_path", None)
-            st.error(f"Could not write to {DOCS_DIR}: {e}")
-        except Exception as e:  # never break the app because of the export
+            path = DOCS_DIR / f"interview_session_{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}.pdf"
+            DOCS_DIR.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(ss.pdf_bytes)
+            ss.pdf_path = path
+        except Exception as e:
             st.error(f"PDF export failed: {e}")
     if ss.get("pdf_path"):
         st.success(f"Saved to docs/{ss.pdf_path.name}")
@@ -365,7 +379,7 @@ def main():
     st.set_page_config(page_title="Interview Practice App", page_icon="🎯", layout="wide")
     init_state()
     st.title("🎯 Interview Practice App")
-    if not llm_api.api_key():
+    if not os.getenv("OPENROUTER_API_KEY"):
         st.error(f"Configuration error: OPENROUTER_API_KEY not found in {ROOT / '.env'}. Add your key and restart.")
     tabs = st.tabs(["1 · Information Required", "2 · Interview Preparation", "3 · Overall Assessment", "4 · About",
                     "5 · Settings"])

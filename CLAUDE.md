@@ -4,31 +4,109 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-Requires Python 3.15 (`.python-version`) and `uv`.
+Requires Python 3.15 (`.python-version`) and `uv`. `OPENROUTER_API_KEY` goes in `<root>/.env` (see `.env.example`).
 
 ```bash
-uv sync                                                     # install deps into .venv
-uv run streamlit run src/interview_practice_app_simple/app.py   # run the app
-uv run interview-practice-app                               # same, via the console script
-uv add <pkg>                                                # add a dependency; also update requirements.txt
+uv sync                                                        # install deps into .venv
+uv run streamlit run src/interview_practice_app_claude/app.py  # run the app
+uv add <pkg>                                                   # add a dependency; also update requirements.txt
 ```
 
-There is no test suite. Smoke-test headlessly with `streamlit.testing.v1.AppTest.from_file("src/interview_practice_app_simple/app.py")`. Clicking API buttons in tests makes paid OpenRouter calls.
+The `interview-practice-app` console script in `pyproject.toml` points to `interview_practice_app_claude:main`, but
+`__init__.py` is empty, so the script does not work yet. README.md still describes an older layout
+(`interview_practice_app_simple/`, `config.py`, `openrouter.py`, ...); the code below is the source of truth.
+
+System prompts are the `.txt`/`.md` files in root `prompts/`. Each one appears in the Settings dropdown; the default
+is `DEFAULT_PROMPT_FILE` in `app.py` (`system_prompt_zero_shot.txt`). If you rename a prompt file, update that
+constant too. The defensive rules are not in these files (see "Defence against misuse" below).
+
+There is no test suite and no lint config. Smoke-test headlessly with
+`streamlit.testing.v1.AppTest.from_file("src/interview_practice_app_claude/app.py").run()` (check `at.exception`).
+Clicking API buttons in tests makes paid OpenRouter calls. To test API paths offline, patch `llm_api.OpenAI` with a
+factory that passes `http_client=httpx2.Client(transport=httpx2.MockTransport(handler))` (the SDK uses `httpx2`).
 
 ## Architecture
 
-Streamlit UI (`app.py`) over small streamlit-free modules in `src/interview_practice_app_simple/`:
+`app.py` puts its own folder on `sys.path`, so the modules import each other by bare name (`import llm_api`), not as
+a package. All modules except `pdf_report.py` and `schemas.py` read settings directly from `st.session_state` (model names,
+`max_tokens`, `reasoning_effort`, limits, `system_prompt_text`), so they only work inside a Streamlit run or with
+`session_state` patched.
 
-- `openrouter.py`: the single path to OpenRouter (`/chat/completions`, `/embeddings`, `/images`) via `requests`. Every method calls `Usage.check()` before the request (estimated tokens/cost vs. session limits → `LimitExceeded`) and `Usage.record()` after it. `record()` uses `usage.cost` from the response when it is present (actual) and otherwise uses catalog prices (estimated). All failures are turned into `APIError` with a user-facing message (`explain()` maps HTTP codes, including the 404 guardrail case).
-- `pricing.py`: public OpenRouter catalog endpoints (no key needed), cached in-process for 1 h. It returns `None` when a price is unknown; callers must show a warning, never invent prices.
-- `similarity.py`: role alignment. The LLM extracts competencies, embeddings rank CV chunks and answers per competency, then the LLM scores the evidence (0–100, strong/partial/missing). The LLM score is the alignment score, and similarity is shown only for transparency.
-- `prompts.py`: discovers system prompts in root `prompts/` and builds all task prompts. Structured outputs are requested as JSON and parsed with `openrouter.parse_json`.
-- `session.py` (`Usage` dataclass), `documents.py`, `report.py` (fpdf2, Latin-1 core fonts, so text is sanitised), `config.py` (model lists, defaults, questions).
+- `app.py`: configuration (model lists, `DEFAULTS`, questions, paths), `init_state()`, tabs 2–5 and the sidebar
+  (PDF export writes to `docs/`, which is gitignored because it contains CVs).
+- `llm_api.py`: `client()` returns the official `openai.OpenAI` client pointed at OpenRouter's base URL, with
+  `max_retries=0`. Every API call goes through `send(lambda: ...)`. It retries connection errors, timeouts, 429 and
+  5xx after `RETRY_DELAYS` and turns every failure into an `AppError` via `api_error()` (`HTTP_ERRORS`, the 404
+  guardrail case, and the 404 "no endpoint supports the requested parameters" case). The three calls are
+  `chat.completions.create` (`llm_chat()`), `embeddings.create` (`similarity_embedding.py`) and
+  `client().post("/images", cast_to=object)` for OpenRouter's own Images API (`image_generation.py`).
+  OpenRouter-only parameters (`usage`, `reasoning`, `provider`) go in `extra_body`. Usage for `record()` comes from
+  `response.usage.model_dump()`, which keeps OpenRouter's extra `cost` field. The module also holds system-prompt
+  discovery from root `prompts/`, `ask()`/`ask_json()` and the coaching prompts.
+- `schemas.py`: Pydantic models, all based on `StrictModel` (`ConfigDict(extra="forbid")`), with a
+  `Field(description=...)` on each field.
+  - **Input:** `PromptConfig` (task, system prompt, language, max tokens) is validated in `ask()`. `ChatRequest`,
+    `EmbeddingRequest` and `ImageRequest` are built before each call and sent with `**request.model_dump()`.
+  - **Output:** `GapQuestions`, `OverallAssessment`, `Competencies`, `CompetencyScores` and `Roadmap`.
+    `ask_json(task, Schema)` sends `schemas.response_format(Schema)`, an OpenAI-style
+    `{"type": "json_schema", "json_schema": {"strict": True, "schema": Schema.model_json_schema()}}`, plus
+    `provider.require_parameters` so OpenRouter only routes to providers that support it. The answer is parsed with
+    `Schema.model_validate_json()`. With `require_parameters`, any parameter the model doesn't support makes routing
+    fail with 404 "No endpoints found that can handle the requested parameters". `llm_chat()` therefore checks
+    `supports(model, param)`, which reads `supported_parameters` from the public catalog (cached 1 h), and leaves out
+    `temperature` for models that don't accept it. The current reasoning models don't. Apply the same check to any
+    new optional parameter.
+  - **Strict-schema rules:** every output field must be required (no defaults) and objects must forbid extra keys.
+    Don't use `Field` constraints such as `ge`/`min_length` on output models, because they become schema keywords
+    some providers reject. Put the rule in the `description` and enforce it with a validator that isn't part of the
+    schema (`count(low, high)`, `clamp_0_100`). Field descriptions are the LLM's instructions, so the prompts no
+    longer contain JSON examples.
+  - **Other:** `ImageResponse` parses the Images API reply with `extra="ignore"`. `validation_error()` turns a
+    `ValidationError` into an `AppError`. Results are stored in session state as plain dicts (`model_dump()`).
+- `cost_tokens.py`: `AppError`, session usage counters, OpenRouter catalog prices (cached 1 h) and the cost UI parts.
+- `info_acquisition.py`: document fields, PDF/DOCX/TXT extraction, `context()`/`answers_text()` and tab 1.
+- `similarity_embedding.py`: chunking, embeddings + cosine similarity, radar chart.
+- `image_generation.py`: roadmap diagram via the Images API. `pdf_report.py`: ReportLab export.
 
-### Streamlit conventions in `app.py`
+### Cross-cutting rules
 
-- All state is initialised in `init_state()`. Widgets read their values from the keys created there (no `value=`).
-- Document extraction writes into the `{field}_text` widget key **inside an `on_click` callback**. That is the only safe way to set a widget's value programmatically. Keep it that way.
-- API calls go through `run(task, spinner)`. It shows the error and returns `None` without overwriting stored results.
-- LangChain is intentionally not used. `langsmith` → `zstandard` cannot be built on Python 3.15/Windows without the MSVC build tools.
-- Load the `developing-with-streamlit` skill for UI work. `.claude/skills/developing-with-streamlit` is a symlink into `.venv` and resolves only after `uv sync`.
+- **Every API call** must call `cost_tokens.guard(est_tokens, est_cost)` before the request and
+  `cost_tokens.record(kind, model, usage, est_in, est_out)` after it. `record()` uses the response's `usage.cost`
+  (actual) and otherwise catalog prices (estimated). An unknown price is `None`: show a warning, never invent prices.
+- **Reasoning depth**: `REASONING_HEADROOM` tokens are added to `max_tokens` for Low/Medium/High because reasoning
+  tokens count as output; limits and the price calculator include this headroom.
+- **Output language**: every LLM prompt goes through `ask()`, which appends `language_rule()` (`OUTPUT_LANGUAGE` in
+  `app.py`). Gap questions use the job description's language instead.
+- **Role alignment**: the LLM extracts competencies, embeddings retrieve the closest CV/answer passages, then the
+  LLM scores the evidence 0–100 (Strong ≥ 70, Partial 35–69, Missing < 35). The LLM score is the alignment score;
+  similarity is only a retrieval hint shown for transparency. If embeddings fail, scoring continues with the LLM only.
+- **Defence against misuse and prompt injection:** every system message must include `llm_api.GUARDRAILS`.
+  `ask()` adds it after the selected prompt file, and the chatbot adds it after the documents. Never rely on the
+  files in `prompts/` for this. All user or document text must reach the LLM through `llm_api.wrap(tag, text)`, which
+  wraps it in `<document>`, `<interview_question>`, `<candidate_answer>` or `<user_message>` and removes those tags
+  from the text itself. When you add a new tag, list it in `DATA_TAGS` and in rule 4 of `GUARDRAILS`. Chat user turns
+  are wrapped only in the request; `ss.chat` keeps the raw text, and the latest turn gets `CHAT_REMINDER` appended.
+- All results live in `st.session_state.results`. A failed step shows an error and keeps earlier results.
+
+### Streamlit conventions
+
+- All state is initialised in `init_state()`. Widgets read their values from those keys (no `value=`).
+- Document extraction and clearing write the `{field}_text` widget key **inside an `on_click` callback**
+  (`_document_cb`). That is the only safe way to set a widget's value programmatically. Gap-question answers are
+  reset before their widgets are rendered in the same run, for the same reason.
+- "Assess answers" only sends answers that are new or changed since their last assessment, then calls `st.rerun()`
+  so the assessments appear under their questions.
+- LangChain is intentionally not used: `langsmith` → `zstandard` cannot be built on Python 3.15/Windows without the
+  MSVC build tools. The `openai` SDK installs from prebuilt wheels.
+- Load the `developing-with-streamlit` skill for UI work. `.claude/skills/` and `.agents/skills/` hold symlinks
+  into `.venv`, so the skill resolves only after `uv sync`.
+
+## Git workflow
+
+- Every commit, push and pull request made from Claude Code must credit Claude Code as an author:
+  - **Commits:** end the message with the trailer `Co-Authored-By: Claude Code <noreply@anthropic.com>`. It has to
+    be present before pushing.
+  - **Pull requests:** end the description with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
+    and add a line `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
+- Work happens on feature branches; pull requests target `main`. The remote is `origin` (GitHub); use the `gh` CLI.
+- Don't commit `.env`, `.claude/settings.local.json` or `docs/` (exported PDFs with CV data); all are gitignored.
