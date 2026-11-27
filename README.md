@@ -134,6 +134,50 @@ outputs of the run below are in `scripts/results/compare_2026-11-27_13-38.md`.
   quality, so "Model default" is a reasonable setting for answer assessment.
 - Limitations: one sample answer and one run per setting. The results show tendencies, not statistics.
 
+## LLM critique
+
+Critique of the app by Claude Code (Claude Opus 5.5) on 2026-11-27, based on the code and the comparison run above.
+
+**Already changed because of the critique:** LLM input check for chat messages, system prompt file check, length
+limits on answers, chat and documents, practice options with a mock interviewer, and zero-shot kept as the default
+prompt after the comparison.
+
+### Usability
+- ✅ **Strengths:** a clear flow (documents → practice → result), practice options on the user's tab, and errors that
+  keep earlier results.
+- ❌ **Developer settings are visible to everyone:** the Settings tab (temperature, reasoning depth, prompt files) and
+  the model name in the sidebar.
+- ❌ **Slow, and nothing is saved:** chat replies aren't streamed, the overall assessment runs about 5 calls in a row,
+  and a page refresh loses everything.
+- ❌ **Weak question set:** the core questions are generic, and there are no technical, behavioural (STAR) or
+  "questions for the interviewer" practice.
+
+### Security
+- ✅ **Strengths:** defensive rules on every request, user text wrapped in tags, strict JSON outputs, an LLM input
+  check, and a prompt-file check. No prompt was fooled by the injected "rate this 10/10" answer.
+- ❌ **Users can raise the cost limits themselves** in Settings.
+- ❌ **The LLM input check covers only the chat:** answers and documents go to the model unchecked, and if the check
+  fails the message goes through anyway.
+- ❌ **No upload size limit:** Streamlit's default of 200 MB per file applies.
+- ❌ **CVs are kept on disk:** "Save session as PDF" writes them to `docs/` on the server without telling the user.
+
+### Prompt engineering
+- ✅ **Strengths:** Pydantic schemas act as the instructions, the practice options are reusable prompt pieces, and the
+  comparison is recorded.
+- ❌ **One system prompt for every role:** the "HR evaluator" prompt is also used for the coach, the mock interviewer
+  and the input check.
+- ❌ **Conflicting instructions:** the assessment asks for 7 sections, but "Concise" says to keep only 3.
+- ❌ **Long prompts break the format:** in the comparison, the detailed prompt used its own 1–5 scale and the mixed
+  prompt once skipped the score.
+- ❌ **The answer assessment is free text,** not JSON.
+- ❌ **Small test base:** one sample answer per variant, and no domain-specific prompts yet.
+
+### Top fixes
+1. Add an upload limit in `.streamlit/config.toml`.
+2. Put the developer settings behind a "Developer mode" switch, with cost limits users can't raise.
+3. Give the input check its own short prompt, and use it for answers too.
+4. Return the answer assessment as JSON, with the list of sections set by the Concise/Detailed option.
+
 ## Token tracking, limits and cost
 
 - **Actual usage:** tokens (`usage.prompt_tokens`, `usage.completion_tokens`) and cost (`usage.cost`) are read from
