@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # make sibling modules importable
 
 import cost_tokens  # noqa: E402
+import cv_tailoring  # noqa: E402
 import image_generation  # noqa: E402
 import interviewer_agent  # noqa: E402
 import info_acquisition as info  # noqa: E402
@@ -398,6 +399,10 @@ ABOUT_TEXT = """
 - **Overall Assessment** - summary, strengths, missing points, recommendations, technical improvement points, a radar
   chart of role alignment per competency, a technical learning roadmap with a generated diagram, interviewer
   guidelines (evaluation criteria for the technical and behavioural interview), and session usage.
+- **Tailored CV & Letter** - rewrites your CV and motivation letter for this job using only the information in tab 1
+  (nothing is invented; unsupported requirements are listed instead), checks the CV against common ATS rules
+  (contact details, standard headings, job keywords, dates, length, symbols, numbers traceable to your documents) and
+  offers both documents as DOCX, PDF or TXT download.
 - **Settings** - models, LLM backend (openai SDK or LangChain chains), LLM parameters including reasoning depth,
   system prompt (zero-shot, few-shot, chain-of-thought and more), price calculator, session limits and connection test.
 - **PDF export** - the entire session can be downloaded as a PDF report from the sidebar.
@@ -524,9 +529,10 @@ def main():
     st.title("🎯 Interview Practice App")
     if not os.getenv("OPENROUTER_API_KEY"):
         st.error(f"Configuration error: OPENROUTER_API_KEY not found in {ROOT / '.env'}. Add your key and restart.")
-    tabs = st.tabs(["1 · Information Required", "2 · Interview Preparation", "3 · Overall Assessment", "4 · About",
-                    "5 · Settings"])
-    pages = (info.render_info_tab, render_interview, render_assessment, lambda: st.markdown(ABOUT_TEXT), render_settings)
+    tabs = st.tabs(["1 · Information Required", "2 · Interview Preparation", "3 · Overall Assessment",
+                    "4 · Tailored CV & Letter", "5 · About", "6 · Settings"])
+    pages = (info.render_info_tab, render_interview, render_assessment, cv_tailoring.render_tailoring_tab,
+             lambda: st.markdown(ABOUT_TEXT), render_settings)
     for tab, render in zip(tabs, pages):
         with tab:
             render()

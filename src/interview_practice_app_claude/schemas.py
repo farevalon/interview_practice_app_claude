@@ -343,6 +343,162 @@ class InterviewTurn(StrictModel):
     )
 
 
+class CVHeadings(StrictModel):
+
+    summary: NonEmptyText = Field(
+        description="Standard heading for the profile section in the CV's language, e.g. 'Professional Summary' or "
+                    "'Profil' - plain words, at most 3 words, no symbols",
+    )
+
+    skills: NonEmptyText = Field(
+        description="Standard heading for the skills section, e.g. 'Skills' or 'Kenntnisse', at most 3 words",
+    )
+
+    experience: NonEmptyText = Field(
+        description="Standard heading for the work history, e.g. 'Work Experience' or 'Berufserfahrung', at most 3 "
+                    "words",
+    )
+
+    education: NonEmptyText = Field(
+        description="Standard heading for education, e.g. 'Education' or 'Ausbildung', at most 3 words",
+    )
+
+
+class CVEntry(StrictModel):
+
+    title: NonEmptyText = Field(
+        description="Job title or degree exactly as supported by the candidate's documents",
+    )
+
+    organisation: str = Field(
+        description="Employer, university or school from the candidate's documents, '' if not stated",
+    )
+
+    location: str = Field(
+        description="City and/or country from the candidate's documents, '' if not stated",
+    )
+
+    dates: str = Field(
+        description="Period from the candidate's documents in one consistent format, e.g. '03/2021 - present' or "
+                    "'2016 - 2019'; '' if not stated. Never invent or estimate dates",
+    )
+
+    bullets: TextList = Field(
+        description="0-6 bullet points, each one sentence of at most 30 words starting with an action verb, keeping "
+                    "the facts and numbers stated in the documents and reusing the job description's terms where the "
+                    "documents support them",
+    )
+
+
+class CVSection(StrictModel):
+
+    heading: NonEmptyText = Field(
+        description="Standard heading, e.g. 'Certifications', 'Languages', 'Projects' or 'Publications', at most 3 "
+                    "words",
+    )
+
+    items: TextList = Field(
+        description="Items of this section, one line each, only from the candidate's documents",
+    )
+
+
+class TailoredCV(StrictModel):
+    """A CV rewritten for one job, structured so the app can render an ATS-friendly single-column document."""
+
+    name: str = Field(
+        description="The candidate's full name from the CV, '' if not stated",
+    )
+
+    headline: str = Field(
+        description="Professional title for this application, e.g. 'Data Scientist'; it must match the candidate's "
+                    "real experience",
+    )
+
+    contact: TextList = Field(
+        description="Contact details exactly as in the documents (email, phone, city, LinkedIn or website), one per "
+                    "item; never invent any",
+    )
+
+    headings: CVHeadings = Field(
+        description="Headings of the standard sections, in the language of the CV",
+    )
+
+    summary: str = Field(
+        description="Profile of 3-4 sentences (at most 80 words) that links the candidate's real experience to this "
+                    "job",
+    )
+
+    skills: TextList = Field(
+        description="8-20 skills, tools and methods the documents show, most relevant for this job first, using the "
+                    "job description's exact wording where it matches",
+    )
+
+    experience: list[CVEntry] = Field(
+        description="Work experience in reverse chronological order (newest first)",
+    )
+
+    education: list[CVEntry] = Field(
+        description="Education in reverse chronological order; bullets only for relevant details such as the thesis",
+    )
+
+    other_sections: list[CVSection] = Field(
+        description="Further sections the documents support (certifications, languages, projects, publications), "
+                    "empty list if none",
+    )
+
+    ats_keywords: TextList = Field(
+        description="10-25 most important ATS keywords of the job description (hard skills, tools, methods, "
+                    "qualifications), each 1-4 words, in the exact wording of the job description",
+    )
+
+    not_supported: TextList = Field(
+        description="Requirements of the job description that the candidate's documents do not support and that were "
+                    "therefore NOT added to the CV, one short phrase each; empty list if none",
+    )
+
+    changes: TextList = Field(
+        description="3-8 short notes on what was changed compared with the original CV and why",
+    )
+
+
+class TailoredLetter(StrictModel):
+
+    recipient: TextList = Field(
+        description="Recipient lines (company, department, address) only as stated in the job description, one per "
+                    "item; empty list if none is stated",
+    )
+
+    date_line: str = Field(
+        description="Place and date line in the letter's language with today's date given in the task, e.g. "
+                    "'Berlin, 30. November 2026' or '30 November 2026'; the place only if the CV states the "
+                    "candidate's city",
+    )
+
+    subject: str = Field(
+        description="Subject line naming the position as written in the job description (and its reference number "
+                    "if one is given)",
+    )
+
+    salutation: str = Field(
+        description="Salutation, with the contact person's name only if the job description names one",
+    )
+
+    paragraphs: Annotated[TextList, count(3, 6)] = Field(
+        description="3-5 body paragraphs, 250-400 words in total: motivation for this job and company, the most "
+                    "relevant real experience with concrete results, fit with the main requirements, and a closing "
+                    "paragraph asking for an interview",
+    )
+
+    closing: str = Field(
+        description="Complimentary close, e.g. 'Kind regards' or 'Mit freundlichen Grüßen'",
+    )
+
+    changes: TextList = Field(
+        description="2-6 short notes on what was changed compared with the original letter (or how it was built from "
+                    "the CV if there was no letter) and why",
+    )
+
+
 class InputCheck(StrictModel):
 
     on_topic: bool = Field(
