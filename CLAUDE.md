@@ -46,7 +46,7 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
 `max_tokens`, `reasoning_effort`, limits, `system_prompt_text`), so they only work inside a Streamlit run or with
 `session_state` patched.
 
-- `app.py`: configuration (model lists, `DEFAULTS`, questions, paths), `init_state()`, tabs 2–5 and the sidebar
+- `app.py`: configuration (model lists, `DEFAULTS`, questions, paths), `init_state()`, tabs 2, 3, 5, 6 and the sidebar
   (PDF export writes to `docs/`, which is gitignored because it contains CVs).
 - `llm_api.py`: `client()` returns the official `openai.OpenAI` client pointed at OpenRouter's base URL, with
   `max_retries=0`. Every API call goes through `send(lambda: ...)`. It retries connection errors, timeouts, 429 and
@@ -73,7 +73,7 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
   - **Input:** `PromptConfig` (task, system prompt, language, max tokens) is validated in `ask()`. `ChatRequest`,
     `EmbeddingRequest` and `ImageRequest` are built before each call and sent with `**request.model_dump()`.
   - **Output:** `GapQuestions`, `OverallAssessment`, `Competencies`, `CompetencyScores`, `Roadmap`,
-    `InterviewerGuidelines`, `InterviewTurn` and `InputCheck`. The per-answer assessment (`ASSESS_TASK`) and the
+    `InterviewerGuidelines`, `InterviewTurn`, `InputCheck`, `TailoredCV` and `TailoredLetter`. The per-answer assessment (`ASSESS_TASK`) and the
     completeness check are still free-text Markdown.
     `ask_json(task, Schema)` sends `schemas.response_format(Schema)`, an OpenAI-style
     `{"type": "json_schema", "json_schema": {"strict": True, "schema": Schema.model_json_schema()}}`, plus
@@ -95,6 +95,12 @@ a package. All modules except `pdf_report.py` and `schemas.py` read settings dir
 - `cost_tokens.py`: `AppError`, session usage counters, OpenRouter catalog prices (cached 1 h) and the cost UI parts.
 - `info_acquisition.py`: document fields, PDF/DOCX/TXT extraction, `context()`/`answers_text()` and tab 1.
 - `similarity_embedding.py`: chunking, embeddings + cosine similarity, radar chart.
+- `cv_tailoring.py`: tab 4. Two `ask_json` calls (`TailoredCV`, `TailoredLetter`, both in the job description's
+  language) built from `info.context()` only, never from interview answers. `cv_blocks()`/`letter_blocks()` turn
+  the JSON into `(kind, text)` blocks that feed the Markdown preview and the DOCX (python-docx), PDF (ReportLab) and
+  TXT downloads (passed as callables, so they're built on click). `ats_check()` is deterministic (no API call); its
+  number check compares the output with the candidate's own documents. Results are stored with a `fingerprint()` of
+  tab 1 to flag stale documents.
 - `image_generation.py`: roadmap diagram via the Images API. `pdf_report.py`: ReportLab export.
 
 ### Cross-cutting rules

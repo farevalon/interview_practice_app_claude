@@ -10,6 +10,7 @@ A Streamlit app that helps jobseekers prepare for a specific job interview. It u
 | **Information required** | Choose the **job position type** (Data Scientist, Data Engineer, Technical Lead ML Engineer, Head of Data Science, Research Project Lead, Head of Data and AI, or general); it adds domain-specific criteria and examples to every prompt. Enter or upload (PDF, DOCX, TXT) the job description, CV and motivation letter, then edit the extracted text. Describe the topics where you are not an exact match. *Check information completeness* asks the LLM what is missing. |
 | **Interview preparation** | Practice options: difficulty (easy / medium / hard), interviewer style (friendly / neutral / strict) and feedback length (concise / detailed). Four standard questions plus three generated questions about your gaps. Each answer gets an assessment, recommendations, missing information, examples from your experience and an improved sample answer. The **AI interviewer** (a LangGraph agent) runs a mock interview: it plans the job's key competencies, looks up your documents, asks follow-up questions when an answer is vague and decides which competency to probe next. Every answer gets a short feedback and an evidence score. |
 | **Overall assessment** | Summary, strengths, missing points, recommendations and technical points. A role alignment radar chart (Task 1…n) with a table of competencies, scores, evidence levels, evidence and preparation actions. A technical roadmap with a generated block-diagram image. **Interviewer guidelines**: evaluation criteria for the technical and behavioural interview. Token and cost overview. **PDF export** of the whole session. |
+| **Tailored CV & letter** | Rewrites the CV and motivation letter for the job using **only** the information from the first tab (nothing is invented; job requirements your documents don't support are listed instead of added). Written in the language of the job description. An **ATS check** scores the CV (contact details, standard headings, job-description keyword coverage compared with the original CV, dates, bullet length, length, symbols, numbers traceable to your documents). Both documents download as DOCX, PDF or TXT in an ATS-friendly single-column layout. |
 | **About** | Purpose, target group, methodology and protection against misuse. |
 | **Settings** | Models, LLM backend (openai SDK or LangChain), LLM parameters, system prompt, LLM input check, price calculator, session limits and connection test. |
 
@@ -56,11 +57,12 @@ scripts/
   results/                  comparison outputs
 src/interview_practice_app_claude/
   __init__.py               console entry point (launches Streamlit)
-  app.py                    configuration (models, defaults, questions), session state, tabs 2-5, sidebar
+  app.py                    configuration (models, defaults, questions), session state, tabs 2-6, sidebar
   llm_api.py                OpenRouter client, retries and errors, defensive rules, prompt files, job roles,
                             practice options and all task prompts
   schemas.py                Pydantic models for prompts, API requests and structured JSON outputs
   info_acquisition.py       document extraction (PDF / DOCX / TXT) and tab 1
+  cv_tailoring.py           tailored CV and motivation letter, ATS check, DOCX / PDF export (tab 4)
   similarity_embedding.py   embeddings, cosine similarity, radar chart
   image_generation.py       roadmap diagram via the OpenRouter Images API
   cost_tokens.py            usage tracking, live prices, session limits, price calculator
@@ -269,9 +271,18 @@ an LLM-as-a-judge evaluation, and few-shot as the default prompt after that eval
 ## Structured outputs
 
 Gap questions, the overall assessment, competencies, competency scores, the roadmap, the interviewer guidelines and
-the chat input check are returned as JSON with a strict schema. The schemas are Pydantic models in `schemas.py`.
+the chat input check, the tailored CV and the motivation letter are returned as JSON with a strict schema. The schemas are Pydantic models in `schemas.py`.
 The field descriptions tell the model what to write, and the answer is validated with `model_validate_json()`.
 Prompts (`PromptConfig`) and API requests are validated with Pydantic before they are sent.
+
+## Tailored CV and ATS check
+
+The LLM returns the tailored CV and letter as JSON (`TailoredCV`, `TailoredLetter`); the app lays them out itself,
+so every export is single-column text with standard fonts and real headings, without tables, images, text boxes or
+headers/footers. The prompt allows only facts from the CV, the motivation letter and the gaps field; the job
+description is used to choose, order and word them. The ATS check is rule-based and costs no API call. Keyword
+coverage counts the job description's keywords (extracted by the LLM) found in the tailored and the original CV.
+Numbers that don't occur in your documents are flagged as possibly invented.
 
 ## Protection against misuse
 
